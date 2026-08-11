@@ -1,0 +1,6 @@
+# Ignora tudo por padrao - so libera explicitamente arquivos de codigo
+*
+!.gitignore
+!README.md
+!index.html
+!processar_extrato.py
