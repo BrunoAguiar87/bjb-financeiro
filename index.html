@@ -4973,7 +4973,9 @@ overflow-x:hidden;}<!DOCTYPE html>
   // ── render: Contas a Receber ──────────────────────────
   function renderFiltrosReceber(){
     var f=state.filtros.receber;
-    var clientes=clientesUnicos();
+    var clientesSet={};
+    state.clientes.forEach(function(c){ if(c.razaoSocial) clientesSet[c.razaoSocial]=1; });
+    var clientes=Object.keys(clientesSet).sort();
     return '<div class="filter-row">'+
       buildDatalist("dl-receber-busca", sugestoesReceber())+
       '<input type="text" id="filtro-receber-busca" list="dl-receber-busca" placeholder="Buscar cliente, nº orçamento, NF, documento ou valor..." value="'+escapeHTML(f.busca)+'"/>'+
