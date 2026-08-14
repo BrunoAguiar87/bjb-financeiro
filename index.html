@@ -4831,7 +4831,6 @@ overflow-x:hidden;}<!DOCTYPE html>
     "</div>"+
     "<div class='resumo-grupo'>"+
       "<p class='resumo-grupo-titulo'>💰 Financeiro</p>"+
-      renderResumoMes(mesSel)+
       "<div class='stats-grid' style='grid-template-columns:repeat(auto-fit,minmax(150px,1fr));margin-bottom:12px;'>"+
         "<div class='stat-card' style='border-color:#c97a1b'><p class='stat-label'>Saldo projetado 30 dias</p><p class='stat-value'>"+formatBRL(sf)+"</p><span class='stat-sub'>sempre a partir de hoje</span></div>"+
         kpi("Margem do mês",margem!==null?margem.toFixed(1)+"%":"—","(recebido − pago) ÷ receita · "+formatMesBR(mesAnchor),margem===null?"#6b7280":margem>=20?"#15803d":margem>=0?"#c97a1b":"#c1440e")+
