@@ -4837,7 +4837,9 @@ overflow-x:hidden;}<!DOCTYPE html>
     "<div class='resumo-grupo'>"+
       "<p class='resumo-grupo-titulo'>💰 Financeiro</p>"+
       "<div class='stats-grid' style='grid-template-columns:repeat(auto-fit,minmax(150px,1fr));margin-bottom:12px;'>"+
-        "<div class='stat-card' style='border-color:#c97a1b'><p class='stat-label'>Saldo projetado 30 dias</p><p class='stat-value'>"+formatBRL(sf)+"</p><span class='stat-sub'>sempre a partir de hoje</span></div>"+
+        kpi("Recebido no mês",formatBRL(dre.recebido),"de "+formatBRL(dre.recBruta)+" faturado · "+formatMesBR(mesAnchor),"#1d6fa4")+
+        kpi("Pago no mês",formatBRL(dre.despPago),"de "+formatBRL(dre.despTotal)+" lançado · "+formatMesBR(mesAnchor),"#c1440e")+
+        kpi("Resultado no mês",formatBRL(dre.recebido-dre.despPago),"recebido − pago · "+formatMesBR(mesAnchor),(dre.recebido-dre.despPago)>=0?"#15803d":"#c1440e")+
         kpi("Margem do mês",margem!==null?margem.toFixed(1)+"%":"—","(recebido − pago) ÷ receita · "+formatMesBR(mesAnchor),margem===null?"#6b7280":margem>=20?"#15803d":margem>=0?"#c97a1b":"#c1440e")+
         kpi("Inadimplência +30d",inadimplencia>0?formatBRL(inadimplencia):"R$ 0,00","recebíveis vencidos há +30d (hoje)",inadimplencia>0?"#c1440e":"#15803d")+
         kpi("Concentração top-3",totalRecAno>0?String(pctTop3)+"%":"—",top3.length>0?escapeHTML(top3[0][0].substring(0,20))+" é o maior":"sem dados","#7c3aed")+
