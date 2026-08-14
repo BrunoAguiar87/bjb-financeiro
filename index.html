@@ -149,6 +149,9 @@ overflow-x:hidden;}<!DOCTYPE html>
   .inline-edit{border:none;border-bottom:1px solid transparent;background:transparent;padding:2px 0;width:100%;font-size:14px;font-family:inherit;color:var(--text);border-radius:0;}
   .inline-edit:hover{border-bottom-color:var(--stone-300);}
   .inline-edit:focus{border-bottom-color:var(--amber);outline:none;background:var(--stone-50);padding:2px 4px;border-radius:4px;}
+  .inline-edit-date{border:none;border-bottom:1px solid transparent;background:transparent;padding:2px 0;width:100%;max-width:130px;font-size:13px;font-family:inherit;color:var(--text);border-radius:0;}
+  .inline-edit-date:hover{border-bottom-color:var(--stone-300);}
+  .inline-edit-date:focus{border-bottom-color:var(--amber);outline:none;background:var(--stone-50);padding:2px 4px;border-radius:4px;}
 
   /* Tipo badge */
   .badge-mensal{display:inline-block;background:#e8f3ea;color:#3f7d4e;border-radius:4px;padding:2px 7px;font-size:11px;font-weight:600;}
@@ -1335,7 +1338,7 @@ overflow-x:hidden;}<!DOCTYPE html>
         } else {
           dataFinal=mesStr+"-"+dia;
         }
-        state.payables.push(Object.assign({},template,{id:uid(),vencimento:dataFinal,status:"pendente"}));
+        state.payables.push(Object.assign({},template,{id:uid(),vencimento:dataFinal,status:"pendente",dataPagamento:""}));
         adicionadas++;
       }
     });
@@ -1367,7 +1370,7 @@ overflow-x:hidden;}<!DOCTYPE html>
         vencRec=d.toISOString().slice(0,10);
       }
       var labelRec=recorrente&&recorrMeses>1?" ("+(ri+1)+"/"+recorrMeses+")":"";
-      state.payables.push({id:uid(),descricao:descricao+labelRec,fornecedor:fornecedor,numeroDocumento:numeroDocumento,valor:valor,vencimento:vencRec,categoria:categoria,tipoDespesa:tipoDespesa,status:statusPagar,projetoId:projetoId,observacao:obsPagar,recorrente:recorrente});
+      state.payables.push({id:uid(),descricao:descricao+labelRec,fornecedor:fornecedor,numeroDocumento:numeroDocumento,valor:valor,vencimento:vencRec,categoria:categoria,tipoDespesa:tipoDespesa,status:statusPagar,projetoId:projetoId,observacao:obsPagar,recorrente:recorrente,dataPagamento:statusPagar==="pago"?todayISO():""});
     }
     state.filtros.pagar.mes=vencimento.slice(0,7);
     saveState();render();
@@ -1392,7 +1395,9 @@ overflow-x:hidden;}<!DOCTYPE html>
       if(p.id!==id) return p;
       var novo=p.status==="pago"?"pendente":"pago";
       state.saldoAtual=Math.round((state.saldoAtual+(novo==="pago"?-p.valor:p.valor))*100)/100;
-      return Object.assign({},p,{status:novo});
+      var novaDataPagamento=p.dataPagamento;
+      if(novo==="pago"&&!novaDataPagamento) novaDataPagamento=todayISO();
+      return Object.assign({},p,{status:novo,dataPagamento:novaDataPagamento});
     });
     saveState();render();
   }
@@ -1444,7 +1449,7 @@ overflow-x:hidden;}<!DOCTYPE html>
   function duplicatePayable(id){
     var item=state.payables.find(function(p){return p.id===id;});
     if(!item) return;
-    var copia=Object.assign({},item,{id:uid(),status:"pendente"});
+    var copia=Object.assign({},item,{id:uid(),status:"pendente",dataPagamento:""});
     var idx=state.payables.findIndex(function(p){return p.id===id;});
     state.payables.splice(idx+1,0,copia);
     saveState(); render();
@@ -4888,7 +4893,7 @@ overflow-x:hidden;}<!DOCTYPE html>
     var sorted=filteredPayables().slice().sort(function(a,b){return (a.vencimento||'').localeCompare(b.vencimento||'')*dir;});
     var totalFilt=sorted.reduce(function(s,p){return s+(parseFloat(p.valor)||0);},0);
     var totalPend=sorted.filter(function(p){return p.status==="pendente";}).reduce(function(s,p){return s+(parseFloat(p.valor)||0);},0);
-    var rows=sorted.length===0?'<tr><td colspan="8" class="empty">Nenhuma conta encontrada.</td></tr>':
+    var rows=sorted.length===0?'<tr><td colspan="10" class="empty">Nenhuma conta encontrada.</td></tr>':
       sorted.map(function(p){
         var vencida=isVencida(p);
         var tipoBadge=p.tipoDespesa==="Mensal"?'<span class="badge-mensal">Mensal</span>':
@@ -4903,6 +4908,7 @@ overflow-x:hidden;}<!DOCTYPE html>
           '<td class="hide-sm">'+escapeHTML(p.categoria)+'</td>' +
           '<td class="hide-sm">'+escapeHTML(p.numeroDocumento||"-")+'</td>' +
           '<td class="'+(vencida?"text-danger":"")+'">'+formatDateBR(p.vencimento)+(vencida?' <span class="sub">('+diasAtraso(p.vencimento)+'d)</span>':'')+'</td>' +
+          '<td><input type="date" class="inline-edit-date" data-action="edit-data-pagto-pagar" data-id="'+p.id+'" value="'+(p.dataPagamento||"")+'" title="Data em que foi pago"/></td>'+
           '<td class="num">'+formatBRL(p.valor)+'</td>' +
           '<td class="center"><button class="status-btn '+(p.status==="pago"?"status-ok":"status-pending")+'" data-action="toggle-payable" data-id="'+p.id+'">'+(p.status==="pago"?"Pago":"Pendente")+'</button></td>' +
           '<td class="right"><div class="row-actions"><button class="icon-btn" data-action="edit-pagar" data-id="'+p.id+'" title="Editar">'+icon("pencil",15)+'</button><button class="icon-btn" data-action="duplicate-payable" data-id="'+p.id+'" title="Duplicar">'+icon("copy",15)+'</button><button class="icon-btn" data-action="remove-payable" data-id="'+p.id+'">'+icon("trash",15)+'</button></div></td>' +
@@ -4920,7 +4926,7 @@ overflow-x:hidden;}<!DOCTYPE html>
       bulkBar+
       '<table><thead><tr>'+
         '<th style="width:32px;text-align:center;"><input type="checkbox" data-action="sel-all-pagar"'+(allSel?" checked":"")+' style="cursor:pointer;width:15px;height:15px;" title="Selecionar todos"/></th>'+
-        '<th>Descrição</th><th class="hide-sm">Tipo</th><th class="hide-sm">Categoria</th><th class="hide-sm">Nº Doc</th><th>Vencimento</th><th class="num">Valor</th><th class="center">Status</th><th></th>'+
+        '<th>Descrição</th><th class="hide-sm">Tipo</th><th class="hide-sm">Categoria</th><th class="hide-sm">Nº Doc</th><th>Vencimento</th><th>Data pagto.</th><th class="num">Valor</th><th class="center">Status</th><th></th>'+
       '</tr></thead>'+
       '<tbody>'+rows+'</tbody></table>'+
       '<div class="table-footer">'+
@@ -6292,6 +6298,11 @@ overflow-x:hidden;}<!DOCTYPE html>
   document.addEventListener("change",function(e){
     var t=e.target;
     if(!t) return;
+    if(t.classList&&t.classList.contains("inline-edit-date")&&t.dataset.action==="edit-data-pagto-pagar"){
+      var pDataPagto=state.payables.find(function(x){return x.id===t.dataset.id;});
+      if(pDataPagto){ pDataPagto.dataPagamento=t.value||""; saveState(); }
+      return;
+    }
     if(t.id==="filtro-pagar-busca"){state.filtros.pagar.busca=t.value;render();return;}
     if(t.id==="filtro-pagar-categoria"){state.filtros.pagar.categoria=t.value;render();return;}
     if(t.id==="filtro-pagar-tipo"){state.filtros.pagar.tipo=t.value;render();return;}
