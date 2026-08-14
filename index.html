@@ -4794,6 +4794,23 @@ overflow-x:hidden;}<!DOCTYPE html>
     var valorAprovTotal=orcAprov.reduce(function(s,o){return s+(o.valor||0);},0);
     var dre=calcDRE(mesAnchor);
     var margem=dre.recebido>0?((dre.recebido-dre.despPago)/dre.recebido*100):null;
+    // Custo fixo vs. variável (usa o campo já existente "tipoDespesa": Mensal = fixo, Discricionária = variável)
+    var despMesAnchor=state.payables.filter(function(p){return (p.vencimento||"").slice(0,7)===mesAnchor;});
+    var custoFixo=despMesAnchor.filter(function(p){return p.tipoDespesa==="Mensal";}).reduce(function(s,p){return s+p.valor;},0);
+    var custoVariavel=despMesAnchor.filter(function(p){return p.tipoDespesa!=="Mensal";}).reduce(function(s,p){return s+p.valor;},0);
+    var custoTotalMesAnchor=custoFixo+custoVariavel;
+    var pctCustoFixo=custoTotalMesAnchor>0?Math.round(custoFixo/custoTotalMesAnchor*100):0;
+    var pctCustoVariavel=custoTotalMesAnchor>0?100-pctCustoFixo:0;
+    // Ponto de equilíbrio: custo fixo ÷ margem de contribuição (sobre o faturamento bruto do mês)
+    var margemContribPct=dre.recBruta>0?((dre.recBruta-custoVariavel)/dre.recBruta):null;
+    var pontoEquilibrio=(margemContribPct!==null&&margemContribPct>0)?(custoFixo/margemContribPct):null;
+    // Crescimento MoM / YoY (faturamento bruto do mês vs. mês anterior e mesmo mês do ano anterior)
+    var mesAnchorAnt=mesAnterior(mesAnchor);
+    var mesAnchorAnoAnt=(function(){var p=mesAnchor.split("-");return (parseInt(p[0])-1)+"-"+p[1];})();
+    var recMesAnt=calcDRE(mesAnchorAnt).recBruta;
+    var recAnoAnt=calcDRE(mesAnchorAnoAnt).recBruta;
+    var momPct=recMesAnt>0?((dre.recBruta-recMesAnt)/recMesAnt*100):null;
+    var yoyPct=recAnoAnt>0?((dre.recBruta-recAnoAnt)/recAnoAnt*100):null;
     var trintaDiasAtras=(function(){var d=new Date();d.setDate(d.getDate()-30);return d.toISOString().slice(0,10);})();
     var inadimplencia=state.receivables.filter(function(r){return r.status!=="recebido"&&r.vencimento<trintaDiasAtras;}).reduce(function(s,r){return s+r.valor;},0);
     var meses12=(function(){var arr=[];var p=mesAnchor.split("-"),y=parseInt(p[0]),m=parseInt(p[1])-1;for(var i=11;i>=0;i--){var d=new Date(y,m-i,1);arr.push(d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0"));}return arr;})();
@@ -4843,6 +4860,16 @@ overflow-x:hidden;}<!DOCTYPE html>
         kpi("Margem do mês",margem!==null?margem.toFixed(1)+"%":"—","(recebido − pago) ÷ receita · "+formatMesBR(mesAnchor),margem===null?"#6b7280":margem>=20?"#15803d":margem>=0?"#c97a1b":"#c1440e")+
         kpi("Inadimplência +30d",inadimplencia>0?formatBRL(inadimplencia):"R$ 0,00","recebíveis vencidos há +30d (hoje)",inadimplencia>0?"#c1440e":"#15803d")+
         kpi("Concentração top-3",totalRecAno>0?String(pctTop3)+"%":"—",top3.length>0?escapeHTML(top3[0][0].substring(0,20))+" é o maior":"sem dados","#7c3aed")+
+      "</div>"+
+      "<p style='font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.05em;color:var(--stone-500);margin:4px 0 8px;'>Estrutura de custo, ponto de equilíbrio e crescimento — "+formatMesBR(mesAnchor)+"</p>"+
+      "<div class='stats-grid' style='grid-template-columns:repeat(auto-fit,minmax(150px,1fr));margin-bottom:12px;'>"+
+        kpi("Custo fixo (mês)",formatBRL(custoFixo),pctCustoFixo+"% do lançado · contas Mensais","#c97a1b")+
+        kpi("Custo variável (mês)",formatBRL(custoVariavel),pctCustoVariavel+"% do lançado · contas Discricionárias","#0891b2")+
+        kpi("Ponto de equilíbrio",pontoEquilibrio!==null?formatBRL(pontoEquilibrio):"—",
+          pontoEquilibrio!==null?"faturado "+formatBRL(dre.recBruta)+(dre.recBruta>=pontoEquilibrio?" · ✓ acima do ponto de equilíbrio":" · faltam "+formatBRL(pontoEquilibrio-dre.recBruta)):"custo variável ≥ faturamento — verifique os lançamentos",
+          pontoEquilibrio===null?"#6b7280":dre.recBruta>=pontoEquilibrio?"#15803d":"#c1440e")+
+        kpi("Crescimento MoM",momPct!==null?(momPct>=0?"+":"")+momPct.toFixed(1)+"%":"—",formatBRL(dre.recBruta)+" vs "+formatBRL(recMesAnt)+" ("+formatMesBR(mesAnchorAnt)+")",momPct===null?"#6b7280":momPct>=0?"#15803d":"#c1440e")+
+        kpi("Crescimento YoY",yoyPct!==null?(yoyPct>=0?"+":"")+yoyPct.toFixed(1)+"%":"—",formatBRL(dre.recBruta)+" vs "+formatBRL(recAnoAnt)+" ("+formatMesBR(mesAnchorAnoAnt)+")",yoyPct===null?"#6b7280":yoyPct>=0?"#15803d":"#c1440e")+
       "</div>"+
       "<div class='card saldo-row'>"+
         "<label>Saldo atual em caixa hoje:</label><span>R$</span>"+
