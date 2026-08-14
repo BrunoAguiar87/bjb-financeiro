@@ -745,6 +745,7 @@ overflow-x:hidden;}<!DOCTYPE html>
       orcamentos:{ busca:"", status:"", responsavel:"", mes:todayISO().slice(0,7), ordemNumero:"desc" },
       projetos:{ busca:"", status:"", mes:todayISO().slice(0,7) },
       relatorios:{ mesClientes:"", mesCategorias:"", mesResultado:"", mesOrcEmpresa:"", mesOrcResponsavel:"" },
+      resumo:{ mes: todayISO().slice(0,7) },
       dreMes: todayISO().slice(0,7)
     },
     // ── usuários ──
@@ -1035,10 +1036,11 @@ overflow-x:hidden;}<!DOCTYPE html>
     return meses;
   }
 
-  function categoriaBreakdown(){
+  function categoriaBreakdown(mes){
     var totais={};
     CATEGORIAS.forEach(function(c){totais[c]=0;});
     state.payables.forEach(function(p){
+      if(mes&&(p.vencimento||"").slice(0,7)!==mes) return;
       if(p.categoria && totais.hasOwnProperty(p.categoria)) totais[p.categoria]+=p.valor;
     });
     var total=CATEGORIAS.reduce(function(s,c){return s+totais[c];},0);
@@ -1155,6 +1157,7 @@ overflow-x:hidden;}<!DOCTYPE html>
 
   function mesAnterior(ym){ var p=ym.split("-"),y=parseInt(p[0]),m=parseInt(p[1])-1; if(m===0){m=12;y--;} return y+"-"+String(m).padStart(2,"0"); }
   function mesProximo(ym){ var p=ym.split("-"),y=parseInt(p[0]),m=parseInt(p[1])+1; if(m===13){m=1;y++;} return y+"-"+String(m).padStart(2,"0"); }
+  function fimDoMes(ym){ var p=ym.split("-"),y=parseInt(p[0]),m=parseInt(p[1]); var d=new Date(y,m,0); return ym+"-"+String(d.getDate()).padStart(2,"0"); }
   function projLabel(pj){ var orc=pj.orcamentoRef?state.orcamentos.find(function(o){return o.id===pj.orcamentoRef;}):null; return (orc&&orc.numero?"["+orc.numero+"] ":"")+pj.nome; }
   function findProjetoByLabel(label){ return state.projetos.find(function(pj){ return projLabel(pj)===label; }); }
 
@@ -1242,9 +1245,9 @@ overflow-x:hidden;}<!DOCTYPE html>
       labs+'</svg>';
   }
 
-  function categoriaSVG(){
-    var bd=categoriaBreakdown();
-    if(bd.total===0) return '<p class="cat-empty">Nenhuma despesa lançada ainda.</p>';
+  function categoriaSVG(mes){
+    var bd=categoriaBreakdown(mes);
+    if(bd.total===0) return '<p class="cat-empty">Nenhuma despesa lançada'+(mes?" neste mês":" ainda")+'.</p>';
     var rows=CATEGORIAS.map(function(c){
       var v=bd.totais[c];
       if(!v) return "";
@@ -2736,8 +2739,8 @@ overflow-x:hidden;}<!DOCTYPE html>
   }
 
   // ── Meta mensal ────────────────────────────────────────
-  function renderMeta(){
-    var mes=todayISO().slice(0,7);
+  function renderMeta(mes){
+    mes=mes||todayISO().slice(0,7);
     var recebido=state.receivables.filter(function(r){return r.status==="recebido"&&(r.vencimento||"").slice(0,7)===mes;}).reduce(function(s,r){return s+r.valor;},0);
     var meta=state.metaMensal||0;
     var pct=meta>0?Math.min(100,Math.round((recebido/meta)*100)):0;
@@ -4761,34 +4764,40 @@ overflow-x:hidden;}<!DOCTYPE html>
   }
     function renderResumo(){
     var proj=projecao30(),sf=proj[proj.length-1].saldo;
-    var nPagar=state.payables.filter(function(p){return p.status==="pendente";}).length;
-    var nRecVenc=state.receivables.filter(isVencida).length;
     var hoje=todayISO();
-    var osAtivas=state.projetos.filter(function(p){return p.status==="em_andamento";});
+    var mesSel=state.filtros.resumo.mes; // "" = ver tudo (sem filtro de mês)
+    var mesAnchor=mesSel||hoje.slice(0,7); // mês de referência p/ janelas (DRE, 6/12 meses) quando "ver tudo"
+    function pjOverlapMes(pj,mes){
+      if(!mes) return true;
+      var ini=pj.dataInicio||"0000-01-01",fim=pj.dataFim||"9999-12-31";
+      return ini<=fimDoMes(mes)&&fim>=(mes+"-01");
+    }
+    var osAtivasTodas=state.projetos.filter(function(p){return p.status==="em_andamento";});
+    var osAtivas=osAtivasTodas.filter(function(p){return pjOverlapMes(p,mesSel);});
     var osEmAtraso=osAtivas.filter(function(p){return p.dataFim&&p.dataFim<hoje;});
-    var osCarteira=state.projetos.filter(function(p){return ["em_andamento","esperando_pc","pausado"].indexOf(p.status)!==-1;});
+    var osCarteira=state.projetos.filter(function(p){return ["em_andamento","esperando_pc","pausado"].indexOf(p.status)!==-1&&pjOverlapMes(p,mesSel);});
     var receitaCarteira=osCarteira.reduce(function(s,pj){return s+getProjetoStats(pj).receitaPrevista;},0);
     var receitaAtivas=osAtivas.reduce(function(s,pj){return s+getProjetoStats(pj).receitaPrevista;},0);
     var ticketMedio=osAtivas.length>0?receitaAtivas/osAtivas.length:0;
-    var orcNaoRasc=state.orcamentos.filter(function(o){return o.status!=="rascunho";});
-    var orcAprov=state.orcamentos.filter(function(o){return o.status==="aprovado";});
-    var orcEnviados=state.orcamentos.filter(function(o){return o.status==="enviado";});
-    var orcRecusados=state.orcamentos.filter(function(o){return o.status==="recusado";});
+    var orcamentosBase=mesSel?state.orcamentos.filter(function(o){return ((o.dataEnvio||o.data||"").slice(0,7))===mesSel;}):state.orcamentos;
+    var orcNaoRasc=orcamentosBase.filter(function(o){return o.status!=="rascunho";});
+    var orcAprov=orcamentosBase.filter(function(o){return o.status==="aprovado";});
+    var orcEnviados=orcamentosBase.filter(function(o){return o.status==="enviado";});
+    var orcRecusados=orcamentosBase.filter(function(o){return o.status==="recusado";});
     var taxaConv=orcNaoRasc.length>0?Math.round(orcAprov.length/orcNaoRasc.length*100):0;
     var valorNegoc=orcEnviados.reduce(function(s,o){return s+(o.valor||0);},0);
     var valorAprovTotal=orcAprov.reduce(function(s,o){return s+(o.valor||0);},0);
-    var mesCur=hoje.slice(0,7);
-    var dre=calcDRE(mesCur);
+    var dre=calcDRE(mesAnchor);
     var margem=dre.recebido>0?((dre.recebido-dre.despPago)/dre.recebido*100):null;
     var trintaDiasAtras=(function(){var d=new Date();d.setDate(d.getDate()-30);return d.toISOString().slice(0,10);})();
     var inadimplencia=state.receivables.filter(function(r){return r.status!=="recebido"&&r.vencimento<trintaDiasAtras;}).reduce(function(s,r){return s+r.valor;},0);
-    var meses12=(function(){var arr=[];var d=new Date();for(var i=11;i>=0;i--){var m=new Date(d.getFullYear(),d.getMonth()-i,1);arr.push(m.getFullYear()+"-"+String(m.getMonth()+1).padStart(2,"0"));}return arr;})();
+    var meses12=(function(){var arr=[];var p=mesAnchor.split("-"),y=parseInt(p[0]),m=parseInt(p[1])-1;for(var i=11;i>=0;i--){var d=new Date(y,m-i,1);arr.push(d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0"));}return arr;})();
     var recPorCliente={};
     state.receivables.filter(function(r){return r.status==="recebido"&&meses12.indexOf((r.vencimento||"").slice(0,7))!==-1;}).forEach(function(r){var c=r.cliente||r.descricao||"Outros";recPorCliente[c]=(recPorCliente[c]||0)+r.valor;});
     var totalRecAno=Object.values(recPorCliente).reduce(function(s,v){return s+v;},0);
     var top3=Object.entries(recPorCliente).sort(function(a,b){return b[1]-a[1];}).slice(0,3);
     var pctTop3=totalRecAno>0?Math.round(top3.reduce(function(s,e){return s+e[1];},0)/totalRecAno*100):0;
-    var meses6=(function(){var arr=[];var d=new Date();for(var i=5;i>=0;i--){var m=new Date(d.getFullYear(),d.getMonth()-i,1);arr.push(m.getFullYear()+"-"+String(m.getMonth()+1).padStart(2,"0"));}return arr;})();
+    var meses6=(function(){var arr=[];var p=mesAnchor.split("-"),y=parseInt(p[0]),m=parseInt(p[1])-1;for(var i=5;i>=0;i--){var d=new Date(y,m-i,1);arr.push(d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0"));}return arr;})();
     var maoObraRows=meses6.map(function(mes){
       var rec=state.receivables.filter(function(r){return (r.vencimento||"").slice(0,7)===mes;}).reduce(function(s,r){return s+r.valor;},0);
       var mao=state.payables.filter(function(p){return (p.vencimento||"").slice(0,7)===mes&&p.categoria==="Mão de obra";}).reduce(function(s,p){return s+p.valor;},0);
@@ -4800,10 +4809,11 @@ overflow-x:hidden;}<!DOCTYPE html>
       return "<div class='stat-card' style='border-color:"+cor+";'><p class='stat-label'>"+label+"</p><p class='stat-value' style='color:"+cor+";font-size:18px;'>"+val+"</p>"+(sub?"<span class='stat-sub'>"+sub+"</span>":"")+"</div>";
     }
     return renderAlertas()+
+    renderMesNav("resumo",mesSel).replace('</div>','<button class="mes-nav-all" data-action="mes-atual-resumo" style="border-left:1px solid var(--stone-200);">Mês atual</button></div>')+
     "<div class='resumo-grupo'>"+
       "<p class='resumo-grupo-titulo'>⚙️ Operacional — Projetos / OS</p>"+
       "<div class='stats-grid' style='grid-template-columns:repeat(auto-fit,minmax(150px,1fr));'>"+
-        kpi("OS em andamento",String(osAtivas.length)+" OS","ativas","#1d6fa4")+
+        kpi("OS em andamento",String(osAtivas.length)+" OS","ativas",osAtivas.length>0?"#1d6fa4":"#6b7280")+
         kpi("OS em atraso",osEmAtraso.length>0?String(osEmAtraso.length)+" OS":"Nenhuma",osEmAtraso.length>0?"prazo vencido":"✓ em dia",osEmAtraso.length>0?"#c1440e":"#15803d")+
         kpi("Receita em carteira",formatBRL(receitaCarteira),"OS ativas + pausadas","#7c3aed")+
         kpi("Ticket médio / OS",osAtivas.length>0?formatBRL(ticketMedio):"—","OS em andamento","#0891b2")+
@@ -4821,12 +4831,11 @@ overflow-x:hidden;}<!DOCTYPE html>
     "</div>"+
     "<div class='resumo-grupo'>"+
       "<p class='resumo-grupo-titulo'>💰 Financeiro</p>"+
+      renderResumoMes(mesSel)+
       "<div class='stats-grid' style='grid-template-columns:repeat(auto-fit,minmax(150px,1fr));margin-bottom:12px;'>"+
-        "<div class='stat-card' style='border-color:#c1440e'><p class='stat-label'>A pagar (pendente)</p><p class='stat-value'>"+formatBRL(totalPagarPendente())+"</p>"+(nPagar?"<span class='stat-sub'>"+nPagar+" lançamento(s)</span>":"")+"</div>"+
-        "<div class='stat-card' style='border-color:#15803d'><p class='stat-label'>A receber (pendente)</p><p class='stat-value'>"+formatBRL(totalReceberPendente())+"</p>"+(nRecVenc?"<span class='stat-sub' style='color:#c1440e'>"+nRecVenc+" vencida(s)</span>":"")+"</div>"+
-        "<div class='stat-card' style='border-color:#c97a1b'><p class='stat-label'>Saldo projetado 30 dias</p><p class='stat-value'>"+formatBRL(sf)+"</p></div>"+
-        kpi("Margem do mês",margem!==null?margem.toFixed(1)+"%":"—","(recebido − pago) ÷ receita",margem===null?"#6b7280":margem>=20?"#15803d":margem>=0?"#c97a1b":"#c1440e")+
-        kpi("Inadimplência +30d",inadimplencia>0?formatBRL(inadimplencia):"R$ 0,00","recebíveis vencidos há +30d",inadimplencia>0?"#c1440e":"#15803d")+
+        "<div class='stat-card' style='border-color:#c97a1b'><p class='stat-label'>Saldo projetado 30 dias</p><p class='stat-value'>"+formatBRL(sf)+"</p><span class='stat-sub'>sempre a partir de hoje</span></div>"+
+        kpi("Margem do mês",margem!==null?margem.toFixed(1)+"%":"—","(recebido − pago) ÷ receita · "+formatMesBR(mesAnchor),margem===null?"#6b7280":margem>=20?"#15803d":margem>=0?"#c97a1b":"#c1440e")+
+        kpi("Inadimplência +30d",inadimplencia>0?formatBRL(inadimplencia):"R$ 0,00","recebíveis vencidos há +30d (hoje)",inadimplencia>0?"#c1440e":"#15803d")+
         kpi("Concentração top-3",totalRecAno>0?String(pctTop3)+"%":"—",top3.length>0?escapeHTML(top3[0][0].substring(0,20))+" é o maior":"sem dados","#7c3aed")+
       "</div>"+
       "<div class='card saldo-row'>"+
@@ -4835,15 +4844,15 @@ overflow-x:hidden;}<!DOCTYPE html>
         "<button class='btn-secondary' style='font-size:12px;padding:5px 10px;' data-action='save-saldo'>Salvar</button>"+
         "<span class='hint'>(ponto de partida da projeção)</span>"+
       "</div>"+
-      renderMeta()+
-      "<div class='card'><p class='card-title'>"+icon("chart",15)+" Mão de obra como % da receita — últimos 6 meses</p><table><thead><tr><th>Mês</th><th class='num'>Receita total</th><th class='num'>Mão de obra</th><th class='num'>% da receita</th></tr></thead><tbody>"+maoObraRows+"</tbody></table></div>"+
+      renderMeta(mesAnchor)+
+      "<div class='card'><p class='card-title'>"+icon("chart",15)+" Mão de obra como % da receita — 6 meses até "+formatMesBR(mesAnchor)+"</p><table><thead><tr><th>Mês</th><th class='num'>Receita total</th><th class='num'>Mão de obra</th><th class='num'>% da receita</th></tr></thead><tbody>"+maoObraRows+"</tbody></table></div>"+
       renderDRE()+
       renderPrevisaoCaixa()+
       "<div class='two-col'>"+
         "<div class='card center-col'><p class='card-title'>Indicador de pressão do caixa</p>"+gaugeSVG(sf)+"</div>"+
         "<div class='card'><p class='card-title'>Projeção de saldo — 30 dias</p>"+chartSVG(proj)+"</div>"+
       "</div>"+
-      "<div class='card'><p class='card-title'>"+icon("chart",15)+" Despesas por categoria</p>"+categoriaSVG()+"</div>"+
+      "<div class='card'><p class='card-title'>"+icon("chart",15)+" Despesas por categoria — "+formatMesBR(mesAnchor)+"</p>"+categoriaSVG(mesAnchor)+"</div>"+
     "</div>";
   }
 
@@ -6137,6 +6146,10 @@ overflow-x:hidden;}<!DOCTYPE html>
     else if(action==="mes-prev-proj"){ if(!state.filtros.projetos) state.filtros.projetos={}; state.filtros.projetos.mes=mesAnterior(state.filtros.projetos.mes||todayISO().slice(0,7)); render(); }
     else if(action==="mes-next-proj"){ if(!state.filtros.projetos) state.filtros.projetos={}; state.filtros.projetos.mes=mesProximo(state.filtros.projetos.mes||todayISO().slice(0,7)); render(); }
     else if(action==="mes-all-proj"){ if(!state.filtros.projetos) state.filtros.projetos={}; state.filtros.projetos.mes=""; render(); }
+    else if(action==="mes-prev-resumo"){ var mAntR=state.filtros.resumo.mes||todayISO().slice(0,7); state.filtros.resumo.mes=mesAnterior(mAntR); state.filtros.dreMes=state.filtros.resumo.mes; render(); }
+    else if(action==="mes-next-resumo"){ var mProxR=state.filtros.resumo.mes||todayISO().slice(0,7); state.filtros.resumo.mes=mesProximo(mProxR); state.filtros.dreMes=state.filtros.resumo.mes; render(); }
+    else if(action==="mes-all-resumo"){ state.filtros.resumo.mes=""; render(); }
+    else if(action==="mes-atual-resumo"){ state.filtros.resumo.mes=todayISO().slice(0,7); state.filtros.dreMes=state.filtros.resumo.mes; render(); }
   });
 
   function exportarRelSecaoPDF(secao,mes){
