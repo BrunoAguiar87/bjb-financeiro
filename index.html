@@ -747,7 +747,7 @@ overflow-x:hidden;}<!DOCTYPE html>
       fornecedores:{ busca:"", status:"", segmento:"" },
       orcamentos:{ busca:"", status:"", responsavel:"", mes:todayISO().slice(0,7), ordemNumero:"desc" },
       projetos:{ busca:"", status:"", mes:todayISO().slice(0,7) },
-      relatorios:{ mesClientes:"", mesCategorias:"", mesResultado:"", mesOrcEmpresa:"", mesOrcResponsavel:"" },
+      relatorios:{ mesClientes:"", mesCategorias:"", mesResultado:"", mesOrcEmpresa:"", mesOrcResponsavel:"", mesComercial:"" },
       resumo:{ mes: todayISO().slice(0,7) },
       dreMes: todayISO().slice(0,7)
     },
@@ -4730,8 +4730,76 @@ overflow-x:hidden;}<!DOCTYPE html>
           '</tr>'+
         '</tbody></table></div>'+
       '</div>'+
+      renderRelComercial()+
       renderRelOrcamentosEmpresa()+
       renderRelOrcamentosResponsavel();
+  }
+  function renderRelComercial(){
+    var mesCom=(state.filtros.relatorios||{}).mesComercial||"";
+    var orcBase=mesCom?state.orcamentos.filter(function(o){return ((o.dataEnvio||o.data||"").slice(0,7))===mesCom;}):state.orcamentos;
+    var orcNaoRasc=orcBase.filter(function(o){return o.status!=="rascunho";});
+    var orcAprov=orcBase.filter(function(o){return o.status==="aprovado";});
+    var orcEnviados=orcBase.filter(function(o){return o.status==="enviado";});
+    var orcRecusados=orcBase.filter(function(o){return o.status==="recusado";});
+    var orcRascunho=orcBase.filter(function(o){return o.status==="rascunho";});
+    var taxaConv=orcNaoRasc.length>0?Math.round(orcAprov.length/orcNaoRasc.length*100):0;
+    var valorAprov=orcAprov.reduce(function(s,o){return s+(o.valor||0);},0);
+    var valorNegoc=orcEnviados.reduce(function(s,o){return s+(o.valor||0);},0);
+    var valorRecusado=orcRecusados.reduce(function(s,o){return s+(o.valor||0);},0);
+    function kpiMini(label,val,sub,cor){
+      return '<div class="stat-card" style="border-color:'+cor+';"><p class="stat-label">'+label+'</p><p class="stat-value" style="color:'+cor+';font-size:18px;">'+val+'</p>'+(sub?'<span class="stat-sub">'+sub+'</span>':'')+'</div>';
+    }
+    var kpisHtml='<div class="stats-grid" style="grid-template-columns:repeat(auto-fit,minmax(150px,1fr));margin-bottom:14px;">'+
+      kpiMini("Taxa de conversão",taxaConv+"%",orcAprov.length+"/"+orcNaoRasc.length+" aprovados",taxaConv>=50?"#15803d":taxaConv>=30?"#c97a1b":"#c1440e")+
+      kpiMini("Em negociação",formatBRL(valorNegoc),orcEnviados.length+" orçamento(s) aguardando aprovação","#1d6fa4")+
+      kpiMini("Valor aprovado",formatBRL(valorAprov),orcAprov.length+" orçamento(s)","#15803d")+
+      kpiMini("Recusados",orcRecusados.length>0?formatBRL(valorRecusado):"R$ 0,00",orcRecusados.length+" orçamento(s)","#c1440e")+
+    '</div>';
+    var rowsAprov=orcAprov.slice().sort(function(a,b){return (b.valor||0)-(a.valor||0);}).map(function(o){
+      return '<tr>'+
+        '<td style="font-size:12px;color:var(--stone-500);white-space:nowrap;">'+escapeHTML(o.numero||'-')+'</td>'+
+        '<td style="font-weight:600;">'+escapeHTML(o.cliente||'-')+'</td>'+
+        '<td style="font-size:12px;color:#64748b;">'+escapeHTML(o.descricao||'-')+'</td>'+
+        '<td style="font-size:12px;">'+escapeHTML(o.responsavel||'-')+'</td>'+
+        '<td class="num" style="color:var(--green);font-weight:600;">'+formatBRL(o.valor||0)+'</td>'+
+        '<td style="font-size:12px;white-space:nowrap;">'+(o.dataEnvio?formatDateBR(o.dataEnvio):'-')+'</td>'+
+      '</tr>';
+    }).join("");
+    var rowsNegoc=orcEnviados.slice().sort(function(a,b){return diasSemRespostaOrc(b)-diasSemRespostaOrc(a);}).map(function(o){
+      var dias=diasSemRespostaOrc(o);
+      var dRest=diasValidadeRestanteOrc(o);
+      var alerta=dias>=DIAS_ALERTA_ORC?('<span style="background:#fef3c7;color:#92400e;padding:1px 6px;border-radius:99px;font-size:10px;font-weight:600;white-space:nowrap;">'+(jaReforcouOrc(o)?'✉ reforçado':'⚠ '+dias+'d')+'</span>'):'';
+      return '<tr>'+
+        '<td style="font-size:12px;color:var(--stone-500);white-space:nowrap;">'+escapeHTML(o.numero||'-')+'</td>'+
+        '<td style="font-weight:600;">'+escapeHTML(o.cliente||'-')+'</td>'+
+        '<td style="font-size:12px;color:#64748b;">'+escapeHTML(o.descricao||'-')+'</td>'+
+        '<td style="font-size:12px;">'+escapeHTML(o.responsavel||'-')+'</td>'+
+        '<td class="num" style="color:var(--amber);font-weight:600;">'+formatBRL(o.valor||0)+'</td>'+
+        '<td style="font-size:12px;white-space:nowrap;">'+dias+'d</td>'+
+        '<td style="font-size:12px;white-space:nowrap;">'+(dRest!=null?Math.max(dRest,0)+'d':'-')+'</td>'+
+        '<td>'+alerta+'</td>'+
+      '</tr>';
+    }).join("");
+    var rowsRecusados=orcRecusados.slice().sort(function(a,b){return (b.valor||0)-(a.valor||0);}).map(function(o){
+      return '<tr>'+
+        '<td style="font-size:12px;color:var(--stone-500);white-space:nowrap;">'+escapeHTML(o.numero||'-')+'</td>'+
+        '<td style="font-weight:600;">'+escapeHTML(o.cliente||'-')+'</td>'+
+        '<td style="font-size:12px;color:#64748b;">'+escapeHTML(o.descricao||'-')+'</td>'+
+        '<td class="num" style="color:var(--red);">'+formatBRL(o.valor||0)+'</td>'+
+        '<td style="font-size:12px;white-space:nowrap;">'+(o.dataEnvio?formatDateBR(o.dataEnvio):'-')+'</td>'+
+      '</tr>';
+    }).join("");
+    var hdr=mkRelHeader("📊 Relatório Comercial — Orçamentos","filtro-rel-comercial-mes",mesCom,"comercial");
+    return '<div class="card">'+hdr+
+      kpisHtml+
+      '<p style="font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.05em;color:var(--stone-500);margin:14px 0 8px;">✅ Aprovados ('+orcAprov.length+')</p>'+
+      (rowsAprov?'<div class="card table-card" style="margin:0 0 16px;box-shadow:none;padding:0;"><table><thead><tr><th>Nº</th><th>Cliente</th><th>Descrição</th><th>Responsável</th><th class="num">Valor</th><th>Data envio</th></tr></thead><tbody>'+rowsAprov+'</tbody></table></div>':'<p style="color:var(--stone-500);font-size:13px;margin-bottom:16px;">Nenhum orçamento aprovado no período.</p>')+
+      '<p style="font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.05em;color:var(--stone-500);margin:14px 0 8px;">📤 Em negociação / aguardando aprovação ('+orcEnviados.length+')</p>'+
+      (rowsNegoc?'<div class="card table-card" style="margin:0 0 16px;box-shadow:none;padding:0;"><table><thead><tr><th>Nº</th><th>Cliente</th><th>Descrição</th><th>Responsável</th><th class="num">Valor</th><th>Dias aguardando</th><th>Validade restante</th><th></th></tr></thead><tbody>'+rowsNegoc+'</tbody></table></div>':'<p style="color:var(--stone-500);font-size:13px;margin-bottom:16px;">Nenhum orçamento em negociação no período.</p>')+
+      '<p style="font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.05em;color:var(--stone-500);margin:14px 0 8px;">✗ Recusados ('+orcRecusados.length+')</p>'+
+      (rowsRecusados?'<div class="card table-card" style="margin:0;box-shadow:none;padding:0;"><table><thead><tr><th>Nº</th><th>Cliente</th><th>Descrição</th><th class="num">Valor</th><th>Data envio</th></tr></thead><tbody>'+rowsRecusados+'</tbody></table></div>':'<p style="color:var(--stone-500);font-size:13px;">Nenhum orçamento recusado no período.</p>')+
+      (orcRascunho.length?'<p style="font-size:11px;color:var(--stone-500);margin-top:10px;">+ '+orcRascunho.length+' orçamento(s) ainda em elaboração (rascunho), não incluído(s) acima.</p>':'')+
+    '</div>';
   }
   function renderRelOrcamentosEmpresa(){
     var mesOE=(state.filtros.relatorios||{}).mesOrcEmpresa||"";
@@ -6361,7 +6429,7 @@ overflow-x:hidden;}<!DOCTYPE html>
     var doc=new jspdf({orientation:"portrait",unit:"mm",format:"a4"});
     var W=210,mx=15;
     var labelPer=mes?(typeof formatMesBR==="function"?formatMesBR(mes):mes):"Todos os meses";
-    var titulos={"clientes":"Ranking de Clientes","categorias":"Despesas por Categoria","resultado":"Resultado do Período","orc-empresa":"Orçamentos por Empresa","orc-responsavel":"Orçamentos por Responsável"};
+    var titulos={"clientes":"Ranking de Clientes","categorias":"Despesas por Categoria","resultado":"Resultado do Período","orc-empresa":"Orçamentos por Empresa","orc-responsavel":"Orçamentos por Responsável","comercial":"Relatório Comercial - Orçamentos"};
     var titulo=titulos[secao]||"Relatório";
     // Header
     doc.setFillColor(30,41,59); doc.rect(0,0,W,28,"F");
@@ -6461,6 +6529,60 @@ overflow-x:hidden;}<!DOCTYPE html>
       var cols=[{label:"Responsavel",w:65},{label:"Qtd",w:15},{label:"Aprovado",w:32,align:"right"},{label:"Enviado",w:30,align:"right"},{label:"Recusado",w:28,align:"right"},{label:"Conv.",w:W-mx*2-170,align:"right"}];
       var rows=lista.map(function(e){return[e.resp,e.qtd,formatBRL(e.aprovado),formatBRL(e.enviado),formatBRL(e.recusado),(e.qtd>0?Math.round((e.qtdAprovado/e.qtd)*100):0)+"%"];});
       drawTable(cols,rows,y);
+    } else if(secao==="comercial"){
+      var orcBaseP=mes?state.orcamentos.filter(function(o){return ((o.dataEnvio||o.data||"").slice(0,7))===mes;}):state.orcamentos;
+      var orcNaoRascP=orcBaseP.filter(function(o){return o.status!=="rascunho";});
+      var orcAprovP=orcBaseP.filter(function(o){return o.status==="aprovado";});
+      var orcEnviadosP=orcBaseP.filter(function(o){return o.status==="enviado";});
+      var orcRecusadosP=orcBaseP.filter(function(o){return o.status==="recusado";});
+      var taxaConvP=orcNaoRascP.length>0?Math.round(orcAprovP.length/orcNaoRascP.length*100):0;
+      var valorAprovP=orcAprovP.reduce(function(s,o){return s+(o.valor||0);},0);
+      var valorNegocP=orcEnviadosP.reduce(function(s,o){return s+(o.valor||0);},0);
+      // Resumo (KPIs)
+      doc.setFontSize(8.5); doc.setTextColor(30,41,59); doc.setFont("helvetica","bold");
+      doc.text("Conversao: "+taxaConvP+"% ("+orcAprovP.length+"/"+orcNaoRascP.length+")     Em negociacao: "+formatBRL(valorNegocP)+" ("+orcEnviadosP.length+")     Aprovado: "+formatBRL(valorAprovP)+" ("+orcAprovP.length+")     Recusados: "+orcRecusadosP.length,mx,y);
+      y+=9;
+      // Aprovados
+      doc.setFontSize(9.5); doc.setTextColor(21,128,61); doc.setFont("helvetica","bold"); doc.text("Aprovados",mx,y); y+=3;
+      var colsA=[{label:"No",w:16},{label:"Cliente",w:44},{label:"Descricao",w:44},{label:"Responsavel",w:28},{label:"Valor",w:26,align:"right"},{label:"Envio",w:W-mx*2-158,align:"right"}];
+      var rowsA=orcAprovP.slice().sort(function(a,b){return (b.valor||0)-(a.valor||0);}).map(function(o){return[o.numero||"-",o.cliente||"-",(o.descricao||"-").slice(0,26),o.responsavel||"-",formatBRL(o.valor||0),formatDateBR(o.dataEnvio||"")];});
+      if(!rowsA.length) rowsA=[["-","Nenhum orcamento aprovado no periodo","","","",""]];
+      y=drawTable(colsA,rowsA,y)+7;
+      if(y>245){doc.addPage();y=15;}
+      // Em negociacao / aguardando aprovacao
+      doc.setFontSize(9.5); doc.setTextColor(201,122,27); doc.setFont("helvetica","bold"); doc.text("Em negociacao / aguardando aprovacao",mx,y); y+=3;
+      var colsN=[{label:"No",w:16},{label:"Cliente",w:38},{label:"Descricao",w:38},{label:"Responsavel",w:26},{label:"Valor",w:24,align:"right"},{label:"Dias",w:14,align:"right"},{label:"Validade",w:W-mx*2-156,align:"right"}];
+      var rowsN=orcEnviadosP.slice().sort(function(a,b){return diasSemRespostaOrc(b)-diasSemRespostaOrc(a);}).map(function(o){
+        var dRestP=diasValidadeRestanteOrc(o);
+        return[o.numero||"-",o.cliente||"-",(o.descricao||"-").slice(0,22),o.responsavel||"-",formatBRL(o.valor||0),diasSemRespostaOrc(o)+"d",(dRestP!=null?Math.max(dRestP,0)+"d":"-")];
+      });
+      if(!rowsN.length) rowsN=[["-","Nenhum orcamento em negociacao no periodo","","","","",""]];
+      y=drawTable(colsN,rowsN,y)+7;
+      if(y>245){doc.addPage();y=15;}
+      // Recusados
+      doc.setFontSize(9.5); doc.setTextColor(193,68,14); doc.setFont("helvetica","bold"); doc.text("Recusados",mx,y); y+=3;
+      var colsR=[{label:"No",w:20},{label:"Cliente",w:70},{label:"Valor",w:30,align:"right"},{label:"Envio",w:W-mx*2-120,align:"right"}];
+      var rowsR=orcRecusadosP.slice().sort(function(a,b){return (b.valor||0)-(a.valor||0);}).map(function(o){return[o.numero||"-",o.cliente||"-",formatBRL(o.valor||0),formatDateBR(o.dataEnvio||"")];});
+      if(!rowsR.length) rowsR=[["-","Nenhum orcamento recusado no periodo","",""]];
+      y=drawTable(colsR,rowsR,y)+7;
+      if(y>235){doc.addPage();y=15;}
+      // Desempenho por responsavel
+      doc.setFontSize(9.5); doc.setTextColor(30,64,175); doc.setFont("helvetica","bold"); doc.text("Desempenho por responsavel",mx,y); y+=3;
+      var porRespP={};
+      orcBaseP.forEach(function(o){
+        var k=o.responsavel||"(sem responsavel)";
+        if(!porRespP[k]) porRespP[k]={qtd:0,qtdNaoRasc:0,aprovado:0,enviado:0,recusado:0,qtdAprovado:0};
+        porRespP[k].qtd++;
+        if(o.status!=="rascunho") porRespP[k].qtdNaoRasc++;
+        if(o.status==="aprovado"){porRespP[k].aprovado+=o.valor||0;porRespP[k].qtdAprovado++;}
+        else if(o.status==="enviado") porRespP[k].enviado+=o.valor||0;
+        else if(o.status==="recusado") porRespP[k].recusado+=o.valor||0;
+      });
+      var listaRespP=Object.keys(porRespP).map(function(k){return Object.assign({resp:k},porRespP[k]);}).sort(function(a,b){return b.aprovado-a.aprovado;});
+      var colsP=[{label:"Responsavel",w:55},{label:"Qtd",w:18},{label:"Aprovado",w:32,align:"right"},{label:"Negociacao",w:32,align:"right"},{label:"Recusado",w:28,align:"right"},{label:"Conv.",w:W-mx*2-165,align:"right"}];
+      var rowsP=listaRespP.map(function(e){return[e.resp,e.qtd,formatBRL(e.aprovado),formatBRL(e.enviado),formatBRL(e.recusado),(e.qtdNaoRasc>0?Math.round((e.qtdAprovado/e.qtdNaoRasc)*100):0)+"%"];});
+      if(!rowsP.length) rowsP=[["-",0,"","","",""]];
+      drawTable(colsP,rowsP,y);
     }
     // Footer
     var totalPages=doc.getNumberOfPages();
@@ -6528,6 +6650,7 @@ overflow-x:hidden;}<!DOCTYPE html>
     if(t.id==="filtro-rel-resultado-mes"){if(!state.filtros.relatorios)state.filtros.relatorios={};state.filtros.relatorios.mesResultado=t.value;render();return;}
     if(t.id==="filtro-rel-orc-empresa-mes"){if(!state.filtros.relatorios)state.filtros.relatorios={};state.filtros.relatorios.mesOrcEmpresa=t.value;render();return;}
     if(t.id==="filtro-rel-orc-responsavel-mes"){if(!state.filtros.relatorios)state.filtros.relatorios={};state.filtros.relatorios.mesOrcResponsavel=t.value;render();return;}
+    if(t.id==="filtro-rel-comercial-mes"){if(!state.filtros.relatorios)state.filtros.relatorios={};state.filtros.relatorios.mesComercial=t.value;render();return;}
   });
   // Expor funcoes de orcamento ao escopo global
   var FUNCOES_ORC=["Soldador","Montador","Caldeireiro","Eletricista","Pintor","Encarregado","Outro"];
