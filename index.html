@@ -735,6 +735,7 @@ overflow-x:hidden;}<!DOCTYPE html>
     apiKey:"",
     brevoApiKey:"",
     brevoRemetente:"financeiro@bjbcaldeiraria.com",
+    brevoCopiaEmail:"",
     pixChave:"",
     pixNome:"BJB Caldeiraria Industrial",
     pixCidade:"",
@@ -910,7 +911,7 @@ overflow-x:hidden;}<!DOCTYPE html>
       }
     }catch(e){}
     try{ state.apiKey=localStorage.getItem(API_KEY_STORAGE)||""; }catch(e){}
-    try{ var brv=JSON.parse(localStorage.getItem(BREVO_STORAGE)||"{}"); state.brevoApiKey=brv.apiKey||""; state.brevoRemetente=brv.remetente||"financeiro@bjbcaldeiraria.com"; }catch(e){}
+    try{ var brv=JSON.parse(localStorage.getItem(BREVO_STORAGE)||"{}"); state.brevoApiKey=brv.apiKey||""; state.brevoRemetente=brv.remetente||"financeiro@bjbcaldeiraria.com"; state.brevoCopiaEmail=brv.copiaEmail||""; }catch(e){}
     try{ var pix=JSON.parse(localStorage.getItem(PIX_STORAGE)||"{}"); state.pixChave=pix.chave||""; state.pixNome=pix.nome||"BJB Caldeiraria Industrial"; state.pixCidade=pix.cidade||""; }catch(e){}
 
     // 2. Timeout: se Firestore não responder em 4s, usa dados locais
@@ -943,6 +944,7 @@ overflow-x:hidden;}<!DOCTYPE html>
       if(data.brevoApiKey){
         state.brevoApiKey=data.brevoApiKey;
         state.brevoRemetente=data.brevoRemetente||"financeiro@bjbcaldeiraria.com";
+        state.brevoCopiaEmail=data.brevoCopiaEmail||"";
       } else if(state.brevoApiKey) {
         // Firestore ainda não tem a chave — migra do localStorage agora
         saveState();
@@ -1003,6 +1005,7 @@ overflow-x:hidden;}<!DOCTYPE html>
       usuarios:state.usuarios,
       brevoApiKey:state.brevoApiKey||"",
       brevoRemetente:state.brevoRemetente||"financeiro@bjbcaldeiraria.com",
+      brevoCopiaEmail:state.brevoCopiaEmail||"",
       atualizadoEm:firebase.firestore.FieldValue.serverTimestamp()
     }).catch(function(err){
       console.error("Erro ao salvar:",err);
@@ -2331,6 +2334,9 @@ overflow-x:hidden;}<!DOCTYPE html>
       textContent:textContent
     };
     if(ccList&&ccList.length) payload.cc=ccList;
+    if(state.brevoCopiaEmail && state.brevoCopiaEmail.toLowerCase()!==String(toEmail||"").toLowerCase()){
+      payload.bcc=[{email:state.brevoCopiaEmail}];
+    }
     fetch("https://api.brevo.com/v3/smtp/email",{
       method:"POST",
       headers:{"api-key":state.brevoApiKey,"content-type":"application/json","accept":"application/json"},
@@ -2453,7 +2459,9 @@ overflow-x:hidden;}<!DOCTYPE html>
   function saveBrevoConfig(){
     state.brevoApiKey=(document.getElementById("brevo-api-key").value||"").trim();
     state.brevoRemetente=(document.getElementById("brevo-remetente").value||"financeiro@bjbcaldeiraria.com").trim();
-    try{ localStorage.setItem(BREVO_STORAGE,JSON.stringify({apiKey:state.brevoApiKey,remetente:state.brevoRemetente})); }catch(e){}
+    state.brevoCopiaEmail=(document.getElementById("brevo-copia-email")||{}).value||"";
+    state.brevoCopiaEmail=state.brevoCopiaEmail.trim();
+    try{ localStorage.setItem(BREVO_STORAGE,JSON.stringify({apiKey:state.brevoApiKey,remetente:state.brevoRemetente,copiaEmail:state.brevoCopiaEmail})); }catch(e){}
     saveState();
     alert("Configuração Brevo salva.");
   }
@@ -3572,6 +3580,9 @@ overflow-x:hidden;}<!DOCTYPE html>
       attachment:[{content:b64,name:nomeArq}]
     };
     if(_ccList.length) _payload.cc=_ccList;
+    if(state.brevoCopiaEmail && destList.map(function(e){return e.toLowerCase();}).indexOf(state.brevoCopiaEmail.toLowerCase())===-1){
+      _payload.bcc=[{email:state.brevoCopiaEmail}];
+    }
     state.modal=null; renderModal();
     fetch("https://api.brevo.com/v3/smtp/email",{
       method:"POST",
@@ -5495,6 +5506,11 @@ overflow-x:hidden;}<!DOCTYPE html>
       '<div class="form-grid-3" style="margin-bottom:10px">'+
         '<div style="grid-column:span 2"><label style="font-size:12px;color:#52525b">API Key do Brevo</label><input id="brevo-api-key" type="password" placeholder="xkeysib-..." value="'+escapeHTML(state.brevoApiKey)+'"/></div>'+
         '<div><label style="font-size:12px;color:#52525b">E-mail remetente (verificado no Brevo)</label><input id="brevo-remetente" placeholder="contato@suaempresa.com" value="'+escapeHTML(state.brevoRemetente)+'"/></div>'+
+      '</div>'+
+      '<div style="margin-bottom:10px;padding-top:8px;border-top:1px solid var(--stone-100);">'+
+        '<label style="font-size:12px;color:#52525b;font-weight:600;">Enviar cópia oculta (BCC) de todo e-mail para</label>'+
+        '<input id="brevo-copia-email" placeholder="seu-email@outlook.com" value="'+escapeHTML(state.brevoCopiaEmail)+'" style="width:100%;box-sizing:border-box;margin-top:4px;"/>'+
+        '<p class="config-text" style="margin-top:4px;">Como os e-mails são enviados pelo Brevo (não pelo seu Outlook), eles não aparecem em "Enviados". Preencha aqui o e-mail que você usa no Outlook para receber automaticamente uma cópia de cada orçamento, reforço e cobrança enviados pelo sistema — assim você tem o registro na sua caixa de entrada.</p>'+
       '</div>'+
       '<button class="btn-primary" data-action="save-brevo-config">Salvar configuração Brevo</button>'+
     '</div>'+
