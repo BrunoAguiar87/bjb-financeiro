@@ -4431,6 +4431,7 @@ overflow-x:hidden;}<!DOCTYPE html>
           '<td style="font-size:12px;color:var(--stone-500);white-space:nowrap;">'+(o.numero?escapeHTML(o.numero):'-')+'</td>'+
           '<td style="font-weight:600;color:var(--navy);">'+escapeHTML(o.cliente)+'</td>'+
           '<td style="max-width:260px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">'+escapeHTML(o.descricao||'-')+
+            (o.servicos&&o.servicos.length>0?'<div style="font-size:12px;color:#64748b;margin-top:3px;">'+o.servicos.map(function(s){return escapeHTML(s.descricao||'');}).filter(Boolean).join(' &middot; ')+'</div>':'')+
             (o.responsavel?'<div class="sub">'+escapeHTML(o.responsavel)+(o.emailResponsavel?' · '+escapeHTML(o.emailResponsavel):'')+'</div>':'')+
             (o.observacoes?'<div class="sub" style="font-style:italic;">'+escapeHTML(o.observacoes)+'</div>':'')+
           '</td>'+
