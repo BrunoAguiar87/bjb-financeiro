@@ -787,7 +787,12 @@ overflow-x:hidden;}<!DOCTYPE html>
     if(!state.currentUserRole||!tabs){tabs&&(tabs.innerHTML="");return;}
     var allowed=TABS_POR_NIVEL[state.currentUserRole]||[];
     tabs.innerHTML=allowed.map(function(t){
-      return '<button data-tab="'+t+'"'+(state.activeTab===t?' class="active"':'')+'>'+TAB_LABELS[t]+'</button>';
+      var badge="";
+      if(t==="orcamentos"&&state.orcamentos){
+        var nPendOrc=getOrcamentosPendentesReforco().length;
+        if(nPendOrc>0) badge=' <span style="background:#dc2626;color:#fff;border-radius:99px;font-size:10px;padding:1px 6px;margin-left:2px;">'+nPendOrc+'</span>';
+      }
+      return '<button data-tab="'+t+'"'+(state.activeTab===t?' class="active"':'')+'>'+TAB_LABELS[t]+badge+'</button>';
     }).join("");
   }
 
@@ -2336,6 +2341,32 @@ overflow-x:hidden;}<!DOCTYPE html>
     .catch(function(err){ callback(err); });
   }
 
+  // ── Reforço de orçamento sem resposta (validade 15 dias) ──
+  function diasSemRespostaOrc(o){
+    if(o.status!=="enviado"||!o.dataEnvio) return 0;
+    return Math.floor((Date.now()-new Date(o.dataEnvio).getTime())/86400000);
+  }
+  function diasValidadeRestanteOrc(o){
+    if(!o.validade) return null;
+    return Math.ceil((new Date(o.validade+"T00:00:00")-new Date(todayISO()+"T00:00:00"))/86400000);
+  }
+  function getOrcamentosPendentesReforco(){
+    return state.orcamentos.filter(function(o){
+      return o.status==="enviado" && diasSemRespostaOrc(o)>=DIAS_ALERTA_ORC;
+    });
+  }
+  function templateReforcoOrcamento(o){
+    var diasRest=diasValidadeRestanteOrc(o);
+    var diasTxt=diasRest!=null?Math.max(diasRest,0):5;
+    return "Prezado(a) "+(o.responsavel||o.cliente||"Cliente")+",\n\n"+
+      "Esperamos que esteja tudo bem.\n\n"+
+      "Estamos entrando em contato para reforçar o orçamento "+(o.numero?o.numero+" ":"")+"referente a "+(o.descricao||"o serviço solicitado")+", no valor de "+formatBRL(o.valor||0)+", enviado em "+formatDateBR(o.dataEnvio)+".\n\n"+
+      "Seguimos à inteira disposição para esclarecer qualquer dúvida sobre a proposta, os prazos ou as condições apresentadas.\n\n"+
+      "Lembramos que o orçamento tem validade de mais "+diasTxt+" dia(s)"+(o.validade?" (até "+formatDateBR(o.validade)+")":"")+".\n\n"+
+      "Ficamos no aguardo do seu retorno.\n\n"+
+      "Atenciosamente,\nBJB Caldeiraria Industrial";
+  }
+
   function enviarAutoCobranca(receivableId, etapa, callback){
     var item=state.receivables.find(function(r){return r.id===receivableId;});
     if(!item) return;
@@ -2857,7 +2888,7 @@ overflow-x:hidden;}<!DOCTYPE html>
   var STATUS_ORC=["rascunho","enviado","aprovado","recusado"];
   var STATUS_ORC_LABEL={rascunho:"Rascunho",enviado:"Enviado",aprovado:"Aprovado",recusado:"Recusado"};
   var STATUS_ORC_ICON={rascunho:"",enviado:"",aprovado:"✅",recusado:"✗"};
-  var DIAS_ALERTA_ORC=7; // dias sem resposta para alertar
+  var DIAS_ALERTA_ORC=10; // dias sem resposta para alertar (orçamento válido por 15 dias)
   var STATUS_ORC_COLOR={rascunho:"#64748b",enviado:"#c97a1b",aprovado:"var(--green)",recusado:"var(--red)"};
 
   function addOrcamento(){
@@ -4295,7 +4326,21 @@ overflow-x:hidden;}<!DOCTYPE html>
         '</div>'+
       '</div>';
     }
-    return '<div class="card">'+
+    // Banner: orçamentos enviados sem resposta há mais de DIAS_ALERTA_ORC dias
+    var orcReforcoPend=getOrcamentosPendentesReforco();
+    var alertaReforcoOrc="";
+    if(orcReforcoPend.length){
+      alertaReforcoOrc='<div class="alerta-nf" style="background:#fffbeb;border-color:#fcd34d;">'+
+        '<span class="alerta-nf-icon">⏰</span>'+
+        '<div><strong>'+orcReforcoPend.length+' orçamento(s) aguardando resposta há mais de '+DIAS_ALERTA_ORC+' dias:</strong>'+
+        '<div class="alerta-nf-links">'+orcReforcoPend.map(function(o){
+          var dRest=diasValidadeRestanteOrc(o);
+          var infoTxt=dRest!=null?' (validade: '+Math.max(dRest,0)+'d restante(s))':'';
+          return '<button class="btn-warning" style="font-size:11px;padding:2px 8px;" data-action="cobrar-orc" data-id="'+o.id+'">'+escapeHTML(o.cliente)+infoTxt+' — ✉ Reforçar</button>';
+        }).join("")+
+        '</div></div></div>';
+    }
+    return alertaReforcoOrc+'<div class="card">'+
       '<p class="card-title">Novo orçamento</p>'+
       '<div class="form-grid-clientes">'+
         '<input id="orc-cliente" placeholder="Cliente *" list="orc-clientes-list" oninput="preencherDadosCliente(\'orc\',this.value)"/>'+
@@ -4485,12 +4530,20 @@ overflow-x:hidden;}<!DOCTYPE html>
                     (o.nf?'<span style="font-size:12px;color:#166534;margin-left:8px;">NF: <strong>'+escapeHTML(o.nf)+'</strong></span>':'')+
                   '</div>';
                 }
-                return (o.status==="aprovado"?
-                  '<div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">'+
+                if(o.status==="aprovado"){
+                  return '<div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">'+
                     convertBtn+
                     (jaEnviado?'':'<button class="btn-secondary" style="font-size:11px;padding:3px 10px;" data-action="criar-projeto-orc" data-id="'+o.id+'">\u{1F4C1} Criar Projeto</button>')+
-                  '</div>'
-                  :'')+'';
+                  '</div>';
+                }
+                if(o.status==="enviado"&&semResposta){
+                  var dRestRow=diasValidadeRestanteOrc(o);
+                  return '<div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;background:#fffbeb;border:1px solid #fcd34d;border-radius:7px;padding:7px 12px;">'+
+                    '<span style="font-size:12px;color:#92400e;">⏰ Sem resposta há '+diasSemResposta+' dia(s)'+(dRestRow!=null?' — validade termina em '+Math.max(dRestRow,0)+' dia(s)':'')+'.</span>'+
+                    '<button class="btn-warning" style="font-size:11px;padding:3px 10px;" data-action="cobrar-orc" data-id="'+o.id+'">✉ Enviar reforço</button>'+
+                  '</div>';
+                }
+                return '';
               })()+
               histHtml+
             buildAnexosHtml(o)+
@@ -5783,6 +5836,50 @@ overflow-x:hidden;}<!DOCTYPE html>
         '</div></div>';
       return;
     }
+    if(m.type==="cobrar-orc"){
+      var oM=m.item;
+      var nCobO=(oM.reforcoOrcLog||[]).length;
+      var ultimaCobO=nCobO>0?oM.reforcoOrcLog[nCobO-1].data:null;
+      var emailDestO=oM.emailResponsavel||"";
+      if(!emailDestO){
+        var cliO=state.clientes.find(function(c){
+          return (c.razaoSocial||"").toLowerCase()===(oM.cliente||"").toLowerCase();
+        });
+        emailDestO=(cliO&&cliO.email)||"";
+      }
+      var diasSemRespO=diasSemRespostaOrc(oM);
+      var diasRestO=diasValidadeRestanteOrc(oM);
+      root.innerHTML='<div class="modal-overlay">'+
+        '<div class="modal-box" style="max-width:580px;">'+
+          '<div class="modal-header"><h3>✉ Reforçar orçamento — '+escapeHTML(oM.cliente||'')+'</h3><button class="icon-btn" data-action="close-modal">'+icon("x",18)+'</button></div>'+
+          '<div style="margin-bottom:10px;font-size:12px;color:#64748b;">'+
+            '<span style="background:#fef3c7;color:#92400e;padding:2px 8px;border-radius:4px;margin-right:8px;">'+diasSemRespO+' dia(s) sem resposta</span>'+
+            (diasRestO!=null?'<span style="background:#fee2e2;color:#991b1b;padding:2px 8px;border-radius:4px;margin-right:8px;">Validade: '+Math.max(diasRestO,0)+' dia(s) restante(s)</span>':'')+
+            (nCobO>0?('<br>Último reforço enviado em: '+formatDateBR(ultimaCobO)):'')+
+          '</div>'+
+          '<div style="margin-bottom:8px;">'+
+            '<label style="font-size:12px;color:#52525b;font-weight:600;">Para (e-mail do cliente)</label>'+
+            '<input id="orc-reforco-dest" type="email" value="'+escapeHTML(emailDestO)+'" placeholder="email@cliente.com.br" style="width:100%;box-sizing:border-box;margin-top:4px;'+(emailDestO?'':'border-color:#f59e0b;')+'"/>'+(emailDestO?'':'<p style="font-size:11px;color:#d97706;margin-top:2px;">⚠ E-mail não encontrado no cadastro do cliente. Preencha para enviar.</p>')+
+          '</div>'+
+          '<div style="margin-bottom:8px;">'+
+            '<label style="font-size:12px;color:#52525b;font-weight:600;">Assunto</label>'+
+            '<input id="orc-reforco-assunto" value="'+escapeHTML("Orçamento "+(oM.numero||oM.id)+" — Estamos à disposição")+'" style="width:100%;box-sizing:border-box;margin-top:4px;"/>'+
+          '</div>'+
+          '<div style="margin-bottom:8px;">'+
+            '<label style="font-size:12px;color:#52525b;font-weight:600;">Com cópia (CC) — separe múltiplos e-mails por vírgula</label>'+
+            '<input id="orc-reforco-cc" type="text" placeholder="outro@email.com" style="width:100%;box-sizing:border-box;margin-top:4px;"/>'+
+          '</div>'+
+          '<div style="margin-bottom:8px;">'+
+            '<label style="font-size:12px;color:#52525b;font-weight:600;">Mensagem</label>'+
+            '<textarea id="orc-reforco-body" style="width:100%;height:200px;font-size:12px;font-family:monospace;resize:vertical;box-sizing:border-box;margin-top:4px;">'+templateReforcoOrcamento(oM)+'</textarea>'+
+          '</div>'+
+          '<div class="form-row" style="margin-top:12px;">'+
+            '<button class="btn-warning" data-action="enviar-orc-reforco">✉ Enviar e-mail</button>'+
+            '<button class="btn-secondary" data-action="close-modal">Cancelar</button>'+
+          '</div>'+
+        '</div></div>';
+      return;
+    }
     if(m.type==="edit-projeto"){
       var pj=m.item;
       root.innerHTML='<div class="modal-overlay">'+
@@ -6005,6 +6102,36 @@ overflow-x:hidden;}<!DOCTYPE html>
         state.modal=null;
         saveState();render();
       }
+    }
+    else if(action==="cobrar-orc"){
+      var oPC=state.orcamentos.find(function(x){return x.id===id;});
+      if(oPC){state.modal={type:"cobrar-orc",item:oPC};renderModal();}
+    }
+    else if(action==="enviar-orc-reforco"){
+      var destO=(document.getElementById("orc-reforco-dest")||{}).value||"";
+      var assuntoO=(document.getElementById("orc-reforco-assunto")||{}).value||"";
+      var corpoO=(document.getElementById("orc-reforco-body")||{}).value||"";
+      var ccExtraO=(document.getElementById("orc-reforco-cc")||{}).value||"";
+      if(!destO){alert("Informe o e-mail do destinatário.");return;}
+      if(!state.brevoApiKey){alert("Configure o Brevo na aba Configurações para enviar e-mails.");return;}
+      btn.disabled=true;btn.textContent="Enviando...";
+      var oEnv=state.modal&&state.modal.item;
+      var orcCC=[];
+      if(ccExtraO){ccExtraO.split(",").forEach(function(e){var em=e.trim();if(em) orcCC.push({email:em});});}
+      brevoEnviar(destO,(oEnv&&oEnv.cliente)||destO,assuntoO,corpoO,function(err){
+        if(err){
+          btn.disabled=false;btn.textContent="✉ Enviar e-mail";
+          alert("Erro ao enviar: "+(err.message||JSON.stringify(err)));
+        } else {
+          if(oEnv){
+            if(!oEnv.reforcoOrcLog) oEnv.reforcoOrcLog=[];
+            oEnv.reforcoOrcLog.push({data:todayISO(),destinatario:destO});
+            state.modal=null;
+            saveState();render();
+            setTimeout(function(){showToast("✓ Reforço enviado para "+destO+"!");},100);
+          }
+        }
+      },orcCC,"contato@bjbcaldeiraria.com");
     }
     else if(action==="trocar-tom"){state.modal.tom=null;state.modal.texto="";renderModal();}
     else if(action==="enviar-email-cobranca") enviarEmailCobranca();
