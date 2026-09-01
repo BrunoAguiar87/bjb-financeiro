@@ -2350,9 +2350,19 @@ overflow-x:hidden;}<!DOCTYPE html>
     if(!o.validade) return null;
     return Math.ceil((new Date(o.validade+"T00:00:00")-new Date(todayISO()+"T00:00:00"))/86400000);
   }
+  function jaReforcouOrc(o){
+    return !!(o.reforcoOrcLog && o.reforcoOrcLog.length>0);
+  }
   function getOrcamentosPendentesReforco(){
+    // Ainda não recebeu nenhum reforço: precisa de ação.
     return state.orcamentos.filter(function(o){
-      return o.status==="enviado" && diasSemRespostaOrc(o)>=DIAS_ALERTA_ORC;
+      return o.status==="enviado" && diasSemRespostaOrc(o)>=DIAS_ALERTA_ORC && !jaReforcouOrc(o);
+    });
+  }
+  function getOrcamentosReforcoEnviado(){
+    // Já recebeu ao menos um reforço e segue "enviado" (sem resposta ainda).
+    return state.orcamentos.filter(function(o){
+      return o.status==="enviado" && jaReforcouOrc(o);
     });
   }
   function templateReforcoOrcamento(o){
@@ -4340,7 +4350,26 @@ overflow-x:hidden;}<!DOCTYPE html>
         }).join("")+
         '</div></div></div>';
     }
-    return alertaReforcoOrc+'<div class="card">'+
+    // Banner: orçamentos que já receberam reforço e seguem sem resposta
+    var orcReforcoEnviado=getOrcamentosReforcoEnviado();
+    var alertaReforcoEnviadoOrc="";
+    if(orcReforcoEnviado.length){
+      alertaReforcoEnviadoOrc='<div class="alerta-nf" style="background:#eff6ff;border-color:#93c5fd;">'+
+        '<span class="alerta-nf-icon">✉</span>'+
+        '<div><strong>'+orcReforcoEnviado.length+' orçamento(s) com reforço já enviado — aguardando retorno do cliente:</strong>'+
+        '<div class="alerta-nf-links">'+orcReforcoEnviado.map(function(o){
+          var log=o.reforcoOrcLog;
+          var ultima=log[log.length-1];
+          var dRest=diasValidadeRestanteOrc(o);
+          var infoTxt=' (reforçado em '+formatDateBR(ultima.data)+(dRest!=null?', validade: '+Math.max(dRest,0)+'d restante(s))':')');
+          return '<span style="display:inline-flex;align-items:center;gap:6px;margin-right:8px;">'+
+            '<span style="font-size:11px;color:#1e40af;">'+escapeHTML(o.cliente)+infoTxt+'</span>'+
+            '<button class="btn-secondary" style="font-size:11px;padding:2px 8px;" data-action="cobrar-orc" data-id="'+o.id+'">Reenviar</button>'+
+          '</span>';
+        }).join("")+
+        '</div></div></div>';
+    }
+    return alertaReforcoOrc+alertaReforcoEnviadoOrc+'<div class="card">'+
       '<p class="card-title">Novo orçamento</p>'+
       '<div class="form-grid-clientes">'+
         '<input id="orc-cliente" placeholder="Cliente *" list="orc-clientes-list" oninput="preencherDadosCliente(\'orc\',this.value)"/>'+
@@ -4471,7 +4500,10 @@ overflow-x:hidden;}<!DOCTYPE html>
           diasSemResposta=Math.floor((Date.now()-envMs)/86400000);
         }
         var semResposta=diasSemResposta>=DIAS_ALERTA_ORC;
-        var alertaHtml=semResposta?'<span title="'+diasSemResposta+' dias sem resposta" style="font-size:11px;color:#c97a1b;font-weight:600;white-space:nowrap;margin-left:4px;">⚠ '+diasSemResposta+'d</span>':'';
+        var jaReforcou=jaReforcouOrc(o);
+        var alertaHtml=!semResposta?'':(jaReforcou
+          ?'<span title="Reforço já enviado — '+diasSemResposta+' dias sem resposta" style="font-size:11px;color:#1e40af;font-weight:600;white-space:nowrap;margin-left:4px;">✉ '+diasSemResposta+'d</span>'
+          :'<span title="'+diasSemResposta+' dias sem resposta" style="font-size:11px;color:#c97a1b;font-weight:600;white-space:nowrap;margin-left:4px;">⚠ '+diasSemResposta+'d</span>');
         var mainRow='<tr style="background:'+bgC+'" '+_hoverMain+'>'+
           '<td style="font-size:12px;color:var(--stone-500);white-space:nowrap;">'+(o.numero?escapeHTML(o.numero):'-')+'</td>'+
           '<td style="font-weight:600;color:var(--navy);">'+escapeHTML(o.cliente)+'</td>'+
@@ -4536,11 +4568,20 @@ overflow-x:hidden;}<!DOCTYPE html>
                     (jaEnviado?'':'<button class="btn-secondary" style="font-size:11px;padding:3px 10px;" data-action="criar-projeto-orc" data-id="'+o.id+'">\u{1F4C1} Criar Projeto</button>')+
                   '</div>';
                 }
-                if(o.status==="enviado"&&semResposta){
+                if(o.status==="enviado"&&semResposta&&!jaReforcou){
                   var dRestRow=diasValidadeRestanteOrc(o);
                   return '<div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;background:#fffbeb;border:1px solid #fcd34d;border-radius:7px;padding:7px 12px;">'+
                     '<span style="font-size:12px;color:#92400e;">⏰ Sem resposta há '+diasSemResposta+' dia(s)'+(dRestRow!=null?' — validade termina em '+Math.max(dRestRow,0)+' dia(s)':'')+'.</span>'+
                     '<button class="btn-warning" style="font-size:11px;padding:3px 10px;" data-action="cobrar-orc" data-id="'+o.id+'">✉ Enviar reforço</button>'+
+                  '</div>';
+                }
+                if(o.status==="enviado"&&jaReforcou){
+                  var logRow=o.reforcoOrcLog;
+                  var ultimaRow=logRow[logRow.length-1];
+                  var dRestRow2=diasValidadeRestanteOrc(o);
+                  return '<div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;background:#eff6ff;border:1px solid #93c5fd;border-radius:7px;padding:7px 12px;">'+
+                    '<span style="font-size:12px;color:#1e40af;">✉ Reforço enviado em '+formatDateBR(ultimaRow.data)+' ('+logRow.length+'x) — aguardando retorno'+(dRestRow2!=null?', validade termina em '+Math.max(dRestRow2,0)+' dia(s)':'')+'.</span>'+
+                    '<button class="btn-secondary" style="font-size:11px;padding:3px 10px;" data-action="cobrar-orc" data-id="'+o.id+'">Reenviar</button>'+
                   '</div>';
                 }
                 return '';
