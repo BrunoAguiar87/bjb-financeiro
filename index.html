@@ -2498,7 +2498,7 @@ overflow-x:hidden;}<!DOCTYPE html>
           '</td>'+
         '</tr>'+
         '<tr class="proj-row-vis" style="border-top:none;">'+
-          '<td class="hide-sm" style="padding-top:4px;color:#475569;font-size:13px;">'+escapeHTML(pj.cliente||'—')+'</td>'+
+          '<td class="hide-sm" style="padding-top:4px;color:#475569;font-size:13px;max-width:180px;word-break:break-word;">'+escapeHTML(pj.cliente||'—')+'</td>'+
           '<td class="hide-sm" style="padding-top:4px;white-space:nowrap;font-size:13px;">'+(pj.dataInicio?formatDateBR(pj.dataInicio):'—')+(pj.dataFim?' → '+formatDateBR(pj.dataFim):'')+'</td>'+
           '<td class="num" style="padding-top:4px;">'+formatBRL(st.receitaPrevista)+'</td>'+
           '<td class="num" style="padding-top:4px;">'+formatBRL(st.custo)+'</td>'+
@@ -4046,7 +4046,7 @@ overflow-x:hidden;}<!DOCTYPE html>
         '</tr>'+
         // Linha 2: Cliente | Período | Valores | Status | Ações
         '<tr style="border-top:none;">'+
-          '<td class="hide-sm" style="padding-top:4px;color:#475569;font-size:13px;">'+escapeHTML(pj.cliente||'—')+'</td>'+
+          '<td class="hide-sm" style="padding-top:4px;color:#475569;font-size:13px;max-width:180px;word-break:break-word;">'+escapeHTML(pj.cliente||'—')+'</td>'+
           '<td class="hide-sm" style="padding-top:4px;white-space:nowrap;font-size:13px;">'+(pj.dataInicio?formatDateBR(pj.dataInicio):'—')+(pj.dataFim?' → '+formatDateBR(pj.dataFim):'')+'</td>'+
           '<td class="num" style="padding-top:4px;">'+formatBRL(st.receitaPrevista)+'</td>'+
           '<td class="num" style="padding-top:4px;">'+formatBRL(st.custo)+'</td>'+
@@ -4517,7 +4517,7 @@ overflow-x:hidden;}<!DOCTYPE html>
           :'<span title="'+diasSemResposta+' dias sem resposta" style="font-size:11px;color:#c97a1b;font-weight:600;white-space:nowrap;margin-left:4px;">⚠ '+diasSemResposta+'d</span>');
         var mainRow='<tr style="background:'+bgC+'" '+_hoverMain+'>'+
           '<td style="font-size:12px;color:var(--stone-500);white-space:nowrap;">'+(o.numero?escapeHTML(o.numero):'-')+'</td>'+
-          '<td style="font-weight:600;color:var(--navy);">'+escapeHTML(o.cliente)+'</td>'+
+          '<td style="font-weight:600;color:var(--navy);max-width:200px;word-break:break-word;">'+escapeHTML(o.cliente)+'</td>'+
           '<td style="max-width:260px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">'+escapeHTML(o.descricao||'-')+
             (o.servicos&&o.servicos.length>0?'<div style="font-size:12px;color:#64748b;margin-top:3px;">'+o.servicos.map(function(s){return escapeHTML(s.descricao||'');}).filter(Boolean).join(' &middot; ')+'</div>':'')+
             (o.responsavel?'<div class="sub">'+escapeHTML(o.responsavel)+(o.emailResponsavel?' · '+escapeHTML(o.emailResponsavel):'')+'</div>':'')+
@@ -4658,7 +4658,7 @@ overflow-x:hidden;}<!DOCTYPE html>
       var pct=Math.round((c.faturado/maxCli)*100);
       return '<tr>'+
         '<td style="font-size:12px;color:var(--stone-500);width:20px;">'+(i+1)+'</td>'+
-        '<td style="font-weight:600;">'+escapeHTML(c.nome)+'</td>'+
+        '<td style="font-weight:600;max-width:200px;word-break:break-word;">'+escapeHTML(c.nome)+'</td>'+
         '<td><div style="background:var(--stone-200);border-radius:3px;height:6px;width:100%;"><div style="background:var(--amber);height:6px;border-radius:3px;width:'+pct+'%;"></div></div></td>'+
         '<td class="num">'+formatBRL(c.faturado)+'</td>'+
         '<td class="num" style="color:var(--green);">'+formatBRL(c.recebido)+'</td>'+
@@ -4837,7 +4837,7 @@ overflow-x:hidden;}<!DOCTYPE html>
         (e.qtdRecusado?'<span class="status-btn status-orc-recusado" style="cursor:default;margin-left:4px;">✗ '+e.qtdRecusado+'</span>':'');
       return '<div style="margin-bottom:16px;">'+
         '<div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px;background:var(--stone-50);border:1px solid var(--stone-200);border-bottom:none;border-radius:6px 6px 0 0;padding:8px 12px;">'+
-          '<span style="font-weight:700;color:var(--navy);font-size:13px;">🏢 '+escapeHTML(e.empresa)+'</span>'+
+          '<span style="font-weight:700;color:var(--navy);font-size:13px;word-break:break-word;min-width:0;">🏢 '+escapeHTML(e.empresa)+'</span>'+
           '<span>'+resumoBadges+'</span>'+
         '</div>'+
         '<div class="card table-card" style="margin:0;box-shadow:none;padding:0;border-radius:0 0 6px 6px;">'+
@@ -4878,7 +4878,7 @@ overflow-x:hidden;}<!DOCTYPE html>
       var pct=Math.round((e.aprovado/maxAprov)*100);
       return '<tr>'+
         '<td style="font-size:12px;color:var(--stone-500);width:20px;">'+(i+1)+'</td>'+
-        '<td style="font-weight:600;color:var(--navy);">'+escapeHTML(e.empresa)+'</td>'+
+        '<td style="font-weight:600;color:var(--navy);max-width:200px;word-break:break-word;">'+escapeHTML(e.empresa)+'</td>'+
         '<td style="font-size:12px;color:var(--stone-500);">'+e.qtd+' orc.</td>'+
         '<td><div style="background:var(--stone-200);border-radius:3px;height:6px;width:100%;min-width:60px;"><div style="background:var(--green);height:6px;border-radius:3px;width:'+pct+'%;"></div></div></td>'+
         '<td class="num" style="color:var(--green);font-weight:600;">'+formatBRL(e.aprovado)+'</td>'+
@@ -4945,7 +4945,7 @@ overflow-x:hidden;}<!DOCTYPE html>
       var pct=Math.round((e.aprovado/maxAprov)*100);
       return '<tr>'+
         '<td style="font-size:12px;color:var(--stone-500);width:20px;">'+(i+1)+'</td>'+
-        '<td style="font-weight:600;color:var(--navy);">'+escapeHTML(e.resp)+'</td>'+
+        '<td style="font-weight:600;color:var(--navy);max-width:200px;word-break:break-word;">'+escapeHTML(e.resp)+'</td>'+
         '<td style="font-size:12px;color:var(--stone-500);">'+e.qtd+' orc.</td>'+
         '<td><div style="background:var(--stone-200);border-radius:3px;height:6px;width:100%;min-width:60px;"><div style="background:var(--green);height:6px;border-radius:3px;width:'+pct+'%;"></div></div></td>'+
         '<td class="num" style="color:var(--green);font-weight:600;">'+formatBRL(e.aprovado)+'</td>'+
@@ -5357,7 +5357,7 @@ overflow-x:hidden;}<!DOCTYPE html>
       var cobrs=dados.titulos.reduce(function(all,r){return all.concat(r.cobrancasLog||[]);}, []);
       var ultCobr=cobrs.length?cobrs.sort(function(a,b){return b.enviadoEm.localeCompare(a.enviadoEm);})[0]:null;
       return '<tr>'+
-        '<td style="font-weight:600;">'+escapeHTML(cli)+'</td>'+
+        '<td style="font-weight:600;max-width:200px;word-break:break-word;">'+escapeHTML(cli)+'</td>'+
         '<td class="center">'+dados.titulos.length+'</td>'+
         '<td class="num pl-negative">'+formatBRL(dados.total)+'</td>'+
         '<td class="center '+classeRisco+'">'+dados.maiorAtraso+'d</td>'+
