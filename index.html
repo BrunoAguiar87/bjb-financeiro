@@ -2359,6 +2359,15 @@ overflow-x:hidden;}<!DOCTYPE html>
   function jaReforcouOrc(o){
     return !!(o.reforcoOrcLog && o.reforcoOrcLog.length>0);
   }
+  // Descrição do orçamento: usa o campo "Descrição do projeto"; se vazio, cai para a lista de serviços do orçamento
+  function descricaoOrc(o){
+    if(o.descricao && String(o.descricao).trim()) return o.descricao;
+    if(o.servicos && o.servicos.length){
+      var lista=o.servicos.map(function(s){return s.descricao||'';}).filter(Boolean);
+      if(lista.length) return lista.join(' · ');
+    }
+    return '';
+  }
   function getOrcamentosPendentesReforco(){
     // Ainda não recebeu nenhum reforço: precisa de ação.
     return state.orcamentos.filter(function(o){
@@ -4825,7 +4834,7 @@ overflow-x:hidden;}<!DOCTYPE html>
         return '<tr>'+
           '<td style="font-size:12px;color:var(--stone-500);white-space:nowrap;">'+escapeHTML(o.numero||'-')+'</td>'+
           '<td>'+badgeStatus(it.status)+'</td>'+
-          '<td style="font-size:12px;color:#64748b;">'+escapeHTML(o.descricao||'-')+'</td>'+
+          '<td style="font-size:12px;color:#64748b;">'+escapeHTML(descricaoOrc(o)||'-')+'</td>'+
           '<td style="font-size:12px;">'+escapeHTML(o.responsavel||'-')+'</td>'+
           '<td class="num" style="font-weight:600;">'+formatBRL(o.valor||0)+'</td>'+
           '<td style="font-size:12px;white-space:nowrap;">'+(o.dataEnvio?formatDateBR(o.dataEnvio):'-')+'</td>'+
@@ -6646,9 +6655,9 @@ overflow-x:hidden;}<!DOCTYPE html>
       var STATUS_LBL_P={aprovado:"Aprovado",negociacao:"Negociacao",recusado:"Recusado"};
       var rowsCons=[];
       empresasListP.forEach(function(e){
-        e.aprovado.forEach(function(o){rowsCons.push([e.empresa,STATUS_LBL_P.aprovado,(o.descricao||"-").slice(0,22),o.responsavel||"-",formatBRL(o.valor||0),formatDateBR(o.dataEnvio||"")]);});
-        e.negociacao.forEach(function(o){rowsCons.push([e.empresa,STATUS_LBL_P.negociacao,(o.descricao||"-").slice(0,22),o.responsavel||"-",formatBRL(o.valor||0),formatDateBR(o.dataEnvio||"")]);});
-        e.recusado.forEach(function(o){rowsCons.push([e.empresa,STATUS_LBL_P.recusado,(o.descricao||"-").slice(0,22),o.responsavel||"-",formatBRL(o.valor||0),formatDateBR(o.dataEnvio||"")]);});
+        e.aprovado.forEach(function(o){rowsCons.push([e.empresa,STATUS_LBL_P.aprovado,descricaoOrc(o)||"-",o.responsavel||"-",formatBRL(o.valor||0),formatDateBR(o.dataEnvio||"")]);});
+        e.negociacao.forEach(function(o){rowsCons.push([e.empresa,STATUS_LBL_P.negociacao,descricaoOrc(o)||"-",o.responsavel||"-",formatBRL(o.valor||0),formatDateBR(o.dataEnvio||"")]);});
+        e.recusado.forEach(function(o){rowsCons.push([e.empresa,STATUS_LBL_P.recusado,descricaoOrc(o)||"-",o.responsavel||"-",formatBRL(o.valor||0),formatDateBR(o.dataEnvio||"")]);});
       });
       var colsCons=[{label:"Empresa",w:38},{label:"Status",w:24},{label:"Descricao",w:38},{label:"Responsavel",w:26},{label:"Valor",w:26,align:"right"},{label:"Data",w:W-mx*2-152,align:"right"}];
       if(!rowsCons.length) rowsCons=[["-","Nenhum orcamento no periodo","","","",""]];
