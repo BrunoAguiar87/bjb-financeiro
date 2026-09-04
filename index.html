@@ -2951,6 +2951,7 @@ overflow-x:hidden;}<!DOCTYPE html>
       data:todayISO(), dataEnvio:document.getElementById("orc-data-envio").value||"",
       validade:"", nf:"", notaEmitida:false, status:"rascunho",
       observacoes:document.getElementById("orc-obs").value.trim(),
+      condicaoPagamento:(document.getElementById("orc-condicao-pgto")||{}).value.trim()||"30 dias após emissão da nota fiscal",
       tipoServico:(document.getElementById("orc-tipo-servico")||{}).value||"",
       dataVencimento:document.getElementById("orc-vencimento").value||""
     });
@@ -2991,6 +2992,7 @@ overflow-x:hidden;}<!DOCTYPE html>
     o.dataEnvio=document.getElementById("eo-data-envio").value||o.dataEnvio;
     o.dataVencimento=document.getElementById("eo-vencimento").value||"";
     o.observacoes=document.getElementById("eo-obs").value.trim();
+    o.condicaoPagamento=(document.getElementById("eo-condicao-pgto")||{}).value.trim()||o.condicaoPagamento||"30 dias após emissão da nota fiscal";
     o.tipoServico=(document.getElementById("eo-tipo-servico")||{}).value||"";
     state.modal=null;
     saveState();render();
@@ -3481,7 +3483,10 @@ overflow-x:hidden;}<!DOCTYPE html>
     var stMatF=(o.materiais||[]).reduce(function(s,x){return s+(parseFloat(x.qtd)||0)*(parseFloat(x.valorUnit)||0);},0);
     var total=stSvcF+stMaoF+stMatF||o.valor||0;
     var lW=tW*0.52, rW=tW-lW, rX=mg+lW;
-    var bH=Math.max(40,12+12+11+10);
+    var condPgtoText=o.condicaoPagamento||"30 dias após emissão da nota fiscal";
+    var condPgtoLines=doc.splitTextToSize(condPgtoText,lW-14);
+    var extraCondLines=Math.min(3,Math.max(0,condPgtoLines.length-1));
+    var bH=Math.max(40,12+12+11+10)+extraCondLines*3.8;
     // ── Observações + Validade (esquerda) ────────────────────────────────────
     doc.setFillColor(light[0],light[1],light[2]); doc.rect(mg,y,lW,bH,"F");
     doc.setDrawColor(mid[0],mid[1],mid[2]); doc.setLineWidth(0.2); doc.rect(mg,y,lW,bH,"S");
@@ -3489,19 +3494,19 @@ overflow-x:hidden;}<!DOCTYPE html>
     doc.setFont("helvetica","bold"); doc.setFontSize(7); doc.setTextColor(navy[0],navy[1],navy[2]);
     doc.text("OBSERVAÇÕES",mg+6,y+5);
     doc.setFont("helvetica","normal"); doc.setTextColor(dark[0],dark[1],dark[2]); doc.setFontSize(7.5);
-    var obsText=o.obs||"";
+    var obsText=o.observacoes||"";
     if(obsText){
       var obsLines=doc.splitTextToSize(obsText,lW-14);
       doc.text(obsLines,mg+6,y+10);
     }
     doc.setTextColor(slate[0],slate[1],slate[2]); doc.setFont("helvetica","bold"); doc.setFontSize(6.5);
-    doc.text("VALIDADE:",mg+6,y+bH-19);
+    doc.text("VALIDADE:",mg+6,y+bH-19-extraCondLines*3.8);
     doc.setFont("helvetica","normal"); doc.setTextColor(dark[0],dark[1],dark[2]); doc.setFontSize(7.5);
-    doc.text("15 dias a partir da data de emissão",mg+6,y+bH-14);
+    doc.text("15 dias a partir da data de emissão",mg+6,y+bH-14-extraCondLines*3.8);
     doc.setTextColor(slate[0],slate[1],slate[2]); doc.setFont("helvetica","bold"); doc.setFontSize(6.5);
-    doc.text("CONDIÇÃO DE PAGAMENTO:",mg+6,y+bH-9);
+    doc.text("CONDIÇÃO DE PAGAMENTO:",mg+6,y+bH-9-extraCondLines*3.8);
     doc.setFont("helvetica","normal"); doc.setTextColor(dark[0],dark[1],dark[2]); doc.setFontSize(7.5);
-    doc.text("30 dias após emissão da nota fiscal",mg+6,y+bH-4);
+    doc.text(condPgtoLines,mg+6,y+bH-4-extraCondLines*3.8);
     // ── Totais (direita) — subtotais só aparecem se > 0 ────────────────────────
     var subRows=[];
     if(stMaoF>0) subRows.push({label:"SUBTOTAL MÃO DE OBRA",val:stMaoF});
@@ -3576,7 +3581,7 @@ overflow-x:hidden;}<!DOCTYPE html>
       '<p>Segue em anexo nossa proposta comercial referente ao serviço: <strong>'+escapeHTML(o.descricao||"")+"</strong>.</p>"+
       '<p><strong>Valor total: '+formatBRL(subtotal)+'</strong></p>'+
       '<p>Esta proposta tem validade de <strong>15 dias</strong> a contar da data de envio.</p>'+
-      '<p>Condição de pagamento: 30 dias após emissão da nota fiscal.</p>'+
+      '<p>Condição de pagamento: '+escapeHTML(o.condicaoPagamento||"30 dias após emissão da nota fiscal")+'.</p>'+
       '<br><p>Atenciosamente,<br><strong>BJB Caldeiraria Industrial</strong><br>(19) 99144-0136 | contato@bjbcaldeiraria.com</p>';
     var _ccList=ccRaw.split(',').map(function(e){return e.trim();}).filter(function(e){return e;}).map(function(e){return {email:e};});
     // destEmail may contain multiple separated by comma
@@ -4424,6 +4429,7 @@ overflow-x:hidden;}<!DOCTYPE html>
       '</div>'+
       '<div class="form-grid-3" style="margin-bottom:8px;">'+
         '<input id="orc-obs" placeholder="Observações"/>'+
+        '<input id="orc-condicao-pgto" placeholder="Forma de pagamento" value="30 dias após emissão da nota fiscal"/>'+
       '</div>'+
       '<div style="margin-bottom:8px;">'+
         '<input id="orc-descricao" placeholder="Descrição do projeto" style="width:100%;box-sizing:border-box;"/>'+
@@ -5658,7 +5664,7 @@ overflow-x:hidden;}<!DOCTYPE html>
       cliente:g("orc-cliente"),cnpj:g("orc-cnpj-cliente"),
       valor:g("orc-valor"),numero:g("orc-numero"),responsavel:g("orc-responsavel"),
       emailResp:g("orc-email-resp"),emailCc:g("orc-email-cc"),dataEnvio:g("orc-data-envio"),
-      vencimento:g("orc-vencimento"),obs:g("orc-obs"),tipoServico:g("orc-tipo-servico"),
+      vencimento:g("orc-vencimento"),obs:g("orc-obs"),condicaoPgto:g("orc-condicao-pgto"),tipoServico:g("orc-tipo-servico"),
       servicos:coletarSvcOrcForm("orc"),
       maoDeObra:coletarMaoObraOrcForm("orc"),
       materiais:coletarMatNewOrcForm("orc")
@@ -5677,7 +5683,7 @@ overflow-x:hidden;}<!DOCTYPE html>
     s("orc-numero",fm.numero);
     s("orc-responsavel",fm.responsavel); s("orc-email-resp",fm.emailResp); s("orc-email-cc",fm.emailCc);
     s("orc-data-envio",fm.dataEnvio); s("orc-vencimento",fm.vencimento);
-    s("orc-obs",fm.obs); s("orc-tipo-servico",fm.tipoServico);
+    s("orc-obs",fm.obs); s("orc-condicao-pgto",fm.condicaoPgto); s("orc-tipo-servico",fm.tipoServico);
     if(fm.servicos&&fm.servicos.length) fm.servicos.forEach(function(sv){
       var de=document.getElementById("orc-svc-desc"); if(de) de.value=sv.descricao||"";
       var ve=document.getElementById("orc-svc-val"); if(ve) ve.value=sv.valor||"";
@@ -6108,6 +6114,7 @@ overflow-x:hidden;}<!DOCTYPE html>
         '<div><label style="font-size:12px;color:#52525b">Data de vencimento</label><input id="eo-vencimento" type="date" value="'+escapeHTML(o.dataVencimento||'')+'"/></div>'+
         '<div><label style="font-size:12px;color:#52525b">Tipo de serviço</label><select id="eo-tipo-servico"><option value="">—</option>'+TIPOS_SERVICO.map(function(t){return '<option value="'+t+'"'+(o.tipoServico===t?' selected':'')+'>'+t+'</option>';}).join("")+'</select></div>'+
         '<div><label style="font-size:12px;color:#52525b">Observações</label><input id="eo-obs" value="'+escapeHTML(o.observacoes||'')+'"/></div>'+
+        '<div><label style="font-size:12px;color:#52525b">Forma de pagamento</label><input id="eo-condicao-pgto" value="'+escapeHTML(o.condicaoPagamento||"30 dias após emissão da nota fiscal")+'"/></div>'+
       '</div>'+
       '<div style="margin-bottom:12px;"><label style="font-size:12px;color:#52525b">Descrição do projeto</label><input id="eo-descricao" value="'+escapeHTML(o.descricao||'')+'"/></div>'+
       '<div class="form-row">'+
