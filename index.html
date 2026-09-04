@@ -735,7 +735,7 @@ overflow-x:hidden;}<!DOCTYPE html>
     apiKey:"",
     brevoApiKey:"",
     brevoRemetente:"financeiro@bjbcaldeiraria.com",
-    brevoCopiaEmail:"",
+    brevoCopiaEmail:"contato@bjbcaldeiraria.com",
     pixChave:"",
     pixNome:"BJB Caldeiraria Industrial",
     pixCidade:"",
@@ -911,7 +911,7 @@ overflow-x:hidden;}<!DOCTYPE html>
       }
     }catch(e){}
     try{ state.apiKey=localStorage.getItem(API_KEY_STORAGE)||""; }catch(e){}
-    try{ var brv=JSON.parse(localStorage.getItem(BREVO_STORAGE)||"{}"); state.brevoApiKey=brv.apiKey||""; state.brevoRemetente=brv.remetente||"financeiro@bjbcaldeiraria.com"; state.brevoCopiaEmail=brv.copiaEmail||""; }catch(e){}
+    try{ var brv=JSON.parse(localStorage.getItem(BREVO_STORAGE)||"{}"); state.brevoApiKey=brv.apiKey||""; state.brevoRemetente=brv.remetente||"financeiro@bjbcaldeiraria.com"; state.brevoCopiaEmail=brv.copiaEmail||"contato@bjbcaldeiraria.com"; }catch(e){}
     try{ var pix=JSON.parse(localStorage.getItem(PIX_STORAGE)||"{}"); state.pixChave=pix.chave||""; state.pixNome=pix.nome||"BJB Caldeiraria Industrial"; state.pixCidade=pix.cidade||""; }catch(e){}
 
     // 2. Timeout: se Firestore não responder em 4s, usa dados locais
@@ -944,7 +944,7 @@ overflow-x:hidden;}<!DOCTYPE html>
       if(data.brevoApiKey){
         state.brevoApiKey=data.brevoApiKey;
         state.brevoRemetente=data.brevoRemetente||"financeiro@bjbcaldeiraria.com";
-        state.brevoCopiaEmail=data.brevoCopiaEmail||"";
+        state.brevoCopiaEmail=data.brevoCopiaEmail||"contato@bjbcaldeiraria.com";
       } else if(state.brevoApiKey) {
         // Firestore ainda não tem a chave — migra do localStorage agora
         saveState();
