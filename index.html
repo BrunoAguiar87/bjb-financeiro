@@ -2326,7 +2326,7 @@ overflow-x:hidden;}<!DOCTYPE html>
     return result;
   }
 
-  function brevoEnviar(toEmail, toName, subject, textContent, callback, ccList, senderOverride){
+  function brevoEnviar(toEmail, toName, subject, textContent, callback, ccList, senderOverride, attachments){
     var payload={
       sender:{name:"BJB Caldeiraria Industrial",email:senderOverride||state.brevoRemetente||"financeiro@bjbcaldeiraria.com"},
       to:[{email:toEmail,name:toName}],
@@ -2334,6 +2334,7 @@ overflow-x:hidden;}<!DOCTYPE html>
       textContent:textContent
     };
     if(ccList&&ccList.length) payload.cc=ccList;
+    if(attachments&&attachments.length) payload.attachment=attachments;
     if(state.brevoCopiaEmail && state.brevoCopiaEmail.toLowerCase()!==String(toEmail||"").toLowerCase()){
       payload.bcc=[{email:state.brevoCopiaEmail}];
     }
@@ -2345,6 +2346,18 @@ overflow-x:hidden;}<!DOCTYPE html>
     .then(function(r){ if(!r.ok) return r.json().then(function(e){throw e;}); return r.json(); })
     .then(function(){ callback(null); })
     .catch(function(err){ callback(err); });
+  }
+
+  function gerarAnexoOrcamentoPDF(o){
+    if(!o) return [];
+    try{
+      var jspdfA=window.jspdf&&window.jspdf.jsPDF;
+      if(!jspdfA) return [];
+      var docA=_buildOrcamentoPDF(o,jspdfA);
+      return [{content:docA.output("datauristring").split(",")[1],name:"orcamento-"+(o.numero||o.id)+".pdf"}];
+    }catch(pdfErrA){
+      return [];
+    }
   }
 
   // ── Reforço de orçamento sem resposta (validade 15 dias) ──
@@ -6263,6 +6276,8 @@ overflow-x:hidden;}<!DOCTYPE html>
       var pjEnv=state.modal&&state.modal.item;
       var pcCC=[{email:"financeiro@bjbcaldeiraria.com",name:"BJB Financeiro"}];
       if(ccExtra){ccExtra.split(",").forEach(function(e){var em=e.trim();if(em) pcCC.push({email:em});});}
+      var orcPc=pjEnv?state.orcamentos.find(function(o){return o.id===pjEnv.orcamentoRef;}):null;
+      var anexosPc=gerarAnexoOrcamentoPDF(orcPc);
       brevoEnviar(dest,(pjEnv&&pjEnv.cliente)||dest,assunto,corpo,function(err){
         if(err){
           btn.disabled=false;btn.textContent="✉ Enviar e-mail";
@@ -6276,7 +6291,7 @@ overflow-x:hidden;}<!DOCTYPE html>
             setTimeout(function(){alert("✓ E-mail enviado para "+dest+"!");},100);
           }
         }
-      },pcCC,"contato@bjbcaldeiraria.com");
+      },pcCC,"contato@bjbcaldeiraria.com",anexosPc);
     }
     else if(action==="registrar-envio-pc"){
       var pjR=state.modal&&state.modal.item;
@@ -6302,6 +6317,7 @@ overflow-x:hidden;}<!DOCTYPE html>
       var oEnv=state.modal&&state.modal.item;
       var orcCC=[];
       if(ccExtraO){ccExtraO.split(",").forEach(function(e){var em=e.trim();if(em) orcCC.push({email:em});});}
+      var anexosOrc=gerarAnexoOrcamentoPDF(oEnv);
       brevoEnviar(destO,(oEnv&&oEnv.cliente)||destO,assuntoO,corpoO,function(err){
         if(err){
           btn.disabled=false;btn.textContent="✉ Enviar e-mail";
@@ -6315,7 +6331,7 @@ overflow-x:hidden;}<!DOCTYPE html>
             setTimeout(function(){showToast("✓ Reforço enviado para "+destO+"!");},100);
           }
         }
-      },orcCC,"contato@bjbcaldeiraria.com");
+      },orcCC,"contato@bjbcaldeiraria.com",anexosOrc);
     }
     else if(action==="trocar-tom"){state.modal.tom=null;state.modal.texto="";renderModal();}
     else if(action==="enviar-email-cobranca") enviarEmailCobranca();
