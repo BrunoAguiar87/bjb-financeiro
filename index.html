@@ -1935,6 +1935,7 @@ overflow-x:hidden;}<!DOCTYPE html>
         (hasFiltro?'<button class="filter-clear" data-action="clear-filtro-fornecedores">Limpar filtros</button>':'')+
         '<button class="btn-secondary" style="font-size:12px;padding:6px 10px;margin-left:auto;" data-action="importar-fornecedores-pagar">'+icon("download",13)+' Importar de Contas a Pagar</button>'+
         '<button class="btn-primary" style="font-size:12px;padding:6px 10px;" data-action="exportar-fornecedores">'+icon("download",13)+' Baixar relação de fornecedores</button>'+
+        '<button class="btn-secondary" style="font-size:12px;padding:6px 10px;" data-action="exportar-fornecedores-pdf">'+icon("download",13)+' Baixar em PDF</button>'+
       '</div>'+
       '<div style="margin-top:8px;font-size:12px;color:var(--stone-500);">'+lista.length+' de '+state.fornecedores.length+' fornecedor(es)</div>'+
     '</div>'+
@@ -3038,6 +3039,84 @@ overflow-x:hidden;}<!DOCTYPE html>
     });
     XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet(rows),"Fornecedores");
     XLSX.writeFile(wb,"BJB-Fornecedores-"+todayISO()+".xlsx");
+  }
+
+  // Baixa a relação de fornecedores em PDF (cadastro + resumo financeiro).
+  function exportarFornecedoresPDF(){
+    var jspdf=window.jspdf&&window.jspdf.jsPDF;
+    if(!jspdf){alert("jsPDF não carregado. Aguarde e tente novamente.");return;}
+    if(!state.fornecedores.length){alert("Nenhum fornecedor cadastrado ainda.");return;}
+    var doc=new jspdf({orientation:"landscape",unit:"mm",format:"a4"});
+    var W=297,mx=15;
+    var titulo="Relação de Fornecedores";
+    // Header
+    doc.setFillColor(30,41,59); doc.rect(0,0,W,28,"F");
+    doc.setTextColor(255,255,255); doc.setFontSize(14); doc.setFont("helvetica","bold");
+    doc.text("BJB Caldeiraria Industrial",mx,12);
+    doc.setFontSize(9); doc.setFont("helvetica","normal");
+    doc.text(titulo,mx,20);
+    doc.text("Gerado em "+formatDateBR(todayISO()),W-mx,20,{align:"right"});
+    // Table helper (mesmo padrão usado nos demais relatórios em PDF)
+    function drawHeader(sy,cols){
+      doc.setFillColor(241,245,249); doc.rect(mx,sy,W-mx*2,7,"F");
+      doc.setTextColor(71,85,105); doc.setFontSize(7); doc.setFont("helvetica","bold");
+      var cx=mx;
+      cols.forEach(function(c){doc.text(c.label,cx+(c.align==="right"?c.w-2:2),sy+4.8,{align:c.align||"left"});cx+=c.w;});
+      return sy+7;
+    }
+    function wrapCell(val,w){
+      var txt=(val==null||val==="")?"-":String(val);
+      return doc.splitTextToSize(txt,Math.max(w-4,10));
+    }
+    function drawTable(cols,rows,startY){
+      var lineH=3.3;
+      startY=drawHeader(startY,cols);
+      doc.setFont("helvetica","normal"); doc.setTextColor(30,41,59); doc.setFontSize(7);
+      rows.forEach(function(row,i){
+        var cellLines=cols.map(function(c,ci){return wrapCell(row[ci],c.w);});
+        var maxLines=cellLines.reduce(function(m,l){return Math.max(m,l.length||1);},1);
+        var rowH=Math.max(6.5,maxLines*lineH+3);
+        if(i%2===0){doc.setFillColor(248,250,252);doc.rect(mx,startY,W-mx*2,rowH,"F");}
+        var cx2=mx;
+        cols.forEach(function(c,ci){
+          cellLines[ci].forEach(function(ln,li){
+            doc.text(ln,cx2+(c.align==="right"?c.w-2:2),startY+4.3+li*lineH,{align:c.align||"left"});
+          });
+          cx2+=c.w;
+        });
+        startY+=rowH;
+        if(startY>185){
+          doc.addPage(); startY=15;
+          startY=drawHeader(startY,cols);
+          doc.setFont("helvetica","normal"); doc.setTextColor(30,41,59); doc.setFontSize(7);
+        }
+      });
+      return startY+4;
+    }
+    var cols=[
+      {label:"Razão Social",w:55},{label:"CNPJ",w:26},{label:"Contato",w:32},{label:"Telefone",w:26},
+      {label:"Cidade/UF",w:28},{label:"Segmento",w:30},{label:"Status",w:18},{label:"Em Aberto",w:W-mx*2-215,align:"right"}
+    ];
+    var lista=state.fornecedores.slice().sort(function(a,b){return (a.razaoSocial||"").localeCompare(b.razaoSocial||"");});
+    var totalAberto=0;
+    var rows=lista.map(function(f){
+      var fin=fornecedorFinanceiro(f.razaoSocial);
+      totalAberto+=fin.emAberto;
+      var cidadeUf=[f.cidade,f.estado].filter(Boolean).join("/");
+      return[f.razaoSocial||"",f.cnpj||"-",f.contato||"-",f.telefone||"-",cidadeUf||"-",f.segmento||"-",f.status==="ativo"?"Ativo":"Inativo",formatBRL(fin.emAberto)];
+    });
+    rows.push(["TOTAL ("+lista.length+" fornecedores)","","","","","","",formatBRL(totalAberto)]);
+    drawTable(cols,rows,36);
+    // Footer
+    var totalPages=doc.getNumberOfPages();
+    for(var pg=1;pg<=totalPages;pg++){
+      doc.setPage(pg);
+      doc.setFillColor(241,245,249); doc.rect(0,200,W,10,"F");
+      doc.setFontSize(7); doc.setTextColor(100,116,139); doc.setFont("helvetica","normal");
+      doc.text("BJB Caldeiraria Industrial | "+titulo,mx,206);
+      doc.text("Página "+pg+" de "+totalPages,W-mx,206,{align:"right"});
+    }
+    doc.save("BJB-Fornecedores-"+todayISO()+".pdf");
   }
 
   // ── Orçamentos ─────────────────────────────────────────
@@ -6514,6 +6593,7 @@ overflow-x:hidden;}<!DOCTYPE html>
     else if(action==="toggle-status-fornecedor") toggleFornecedorStatus(id);
     else if(action==="importar-fornecedores-pagar") importarFornecedoresDePagar();
     else if(action==="exportar-fornecedores") exportarFornecedores();
+    else if(action==="exportar-fornecedores-pdf") exportarFornecedoresPDF();
     else if(action==="adicionar-orcamento"||action==="add-orcamento") addOrcamento();
     else if(action==="edit-orcamento") openEditOrcamento(id);
     else if(action==="save-edit-orcamento") saveEditOrcamento();
