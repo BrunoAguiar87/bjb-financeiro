@@ -1934,6 +1934,7 @@ overflow-x:hidden;}<!DOCTYPE html>
           '</select>':'')+
         (hasFiltro?'<button class="filter-clear" data-action="clear-filtro-fornecedores">Limpar filtros</button>':'')+
         '<button class="btn-secondary" style="font-size:12px;padding:6px 10px;margin-left:auto;" data-action="importar-fornecedores-pagar">'+icon("download",13)+' Importar de Contas a Pagar</button>'+
+        '<button class="btn-primary" style="font-size:12px;padding:6px 10px;" data-action="exportar-fornecedores">'+icon("download",13)+' Baixar relação de fornecedores</button>'+
       '</div>'+
       '<div style="margin-top:8px;font-size:12px;color:var(--stone-500);">'+lista.length+' de '+state.fornecedores.length+' fornecedor(es)</div>'+
     '</div>'+
@@ -3023,6 +3024,20 @@ overflow-x:hidden;}<!DOCTYPE html>
       XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet(orcRows),"Orçamentos");
     }
     XLSX.writeFile(wb,"BJB-Financeiro-"+todayISO()+".xlsx");
+  }
+
+  // Baixa apenas a relação de fornecedores (cadastro + resumo financeiro) em Excel.
+  function exportarFornecedores(){
+    if(typeof XLSX==="undefined"){alert("Biblioteca de Excel ainda carregando. Tente novamente.");return;}
+    if(!state.fornecedores.length){alert("Nenhum fornecedor cadastrado ainda.");return;}
+    var wb=XLSX.utils.book_new();
+    var rows=[["Razão Social","CNPJ","Contato","Telefone","E-mail","Cidade","Estado","Segmento","Status","Observações","Lançamentos","Total Comprado","Total Pago","Em Aberto"]];
+    state.fornecedores.slice().sort(function(a,b){return (a.razaoSocial||"").localeCompare(b.razaoSocial||"");}).forEach(function(f){
+      var fin=fornecedorFinanceiro(f.razaoSocial);
+      rows.push([f.razaoSocial,f.cnpj||"",f.contato||"",f.telefone||"",f.email||"",f.cidade||"",f.estado||"",f.segmento||"",f.status==="ativo"?"Ativo":"Inativo",f.observacoes||"",fin.qtd,fin.totalComprado,fin.totalPago,fin.emAberto]);
+    });
+    XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet(rows),"Fornecedores");
+    XLSX.writeFile(wb,"BJB-Fornecedores-"+todayISO()+".xlsx");
   }
 
   // ── Orçamentos ─────────────────────────────────────────
@@ -6498,6 +6513,7 @@ overflow-x:hidden;}<!DOCTYPE html>
     else if(action==="remove-fornecedor") removeFornecedor(id);
     else if(action==="toggle-status-fornecedor") toggleFornecedorStatus(id);
     else if(action==="importar-fornecedores-pagar") importarFornecedoresDePagar();
+    else if(action==="exportar-fornecedores") exportarFornecedores();
     else if(action==="adicionar-orcamento"||action==="add-orcamento") addOrcamento();
     else if(action==="edit-orcamento") openEditOrcamento(id);
     else if(action==="save-edit-orcamento") saveEditOrcamento();
