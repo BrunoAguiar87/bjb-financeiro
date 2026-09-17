@@ -1745,6 +1745,41 @@ overflow-x:hidden;}<!DOCTYPE html>
     return {totalComprado:totalComprado,totalPago:totalPago,emAberto:emAberto,qtd:pag.length};
   }
 
+  // Busca o fornecedor cadastrado ao digitar o nome em "Contas a Pagar"
+  // e exibe os dados do cadastro + histórico financeiro automaticamente.
+  function buscarFornecedorPorNome(nome){
+    var alvo=(nome||"").trim().toLowerCase();
+    if(!alvo) return null;
+    return state.fornecedores.find(function(f){return (f.razaoSocial||"").trim().toLowerCase()===alvo;})||null;
+  }
+
+  function atualizarHistFornecedor(){
+    var elInput=document.getElementById("f-fornecedor");
+    var elHist=document.getElementById("hist-fornecedor");
+    if(!elInput||!elHist) return;
+    var fo=buscarFornecedorPorNome(elInput.value);
+    if(!fo){ elHist.style.display="none"; elHist.innerHTML=""; return; }
+    var dados=[];
+    if(fo.cnpj) dados.push("CNPJ: "+escapeHTML(fo.cnpj));
+    if(fo.contato) dados.push("Contato: "+escapeHTML(fo.contato));
+    if(fo.telefone) dados.push("Tel: "+escapeHTML(fo.telefone));
+    if(fo.email) dados.push("E-mail: "+escapeHTML(fo.email));
+    if(fo.segmento) dados.push("Segmento: "+escapeHTML(fo.segmento));
+    if(fo.cidade||fo.estado) dados.push("Local: "+escapeHTML([fo.cidade,fo.estado].filter(Boolean).join("/")));
+    var html='<p>'+icon("check",11)+' Fornecedor cadastrado'+(fo.status==="inativo"?" (inativo)":"")+(dados.length?" — "+dados.join(" · "):"")+'</p>';
+    var fin=fornecedorFinanceiro(fo.razaoSocial);
+    if(fin.qtd>0){
+      html+='<table>'+
+        '<tr><td>Lançamentos anteriores</td><td class="num">'+fin.qtd+'</td></tr>'+
+        '<tr><td>Total comprado</td><td class="num">'+formatBRL(fin.totalComprado)+'</td></tr>'+
+        '<tr><td>Já pago</td><td class="num">'+formatBRL(fin.totalPago)+'</td></tr>'+
+        '<tr><td>Em aberto</td><td class="num">'+formatBRL(fin.emAberto)+'</td></tr>'+
+      '</table>';
+    }
+    elHist.innerHTML=html;
+    elHist.style.display="block";
+  }
+
   function filteredFornecedores(){
     var f=state.filtros.fornecedores;
     return state.fornecedores.filter(function(fo){
@@ -5229,7 +5264,9 @@ overflow-x:hidden;}<!DOCTYPE html>
       '</div>'+
       '<div class="form-grid-6">'+
         '<input id="f-descricao" placeholder="Descrição" style="text-transform:uppercase;"/>'+
-        '<div style="display:flex;flex-direction:column;"><input id="f-fornecedor" placeholder="Fornecedor" autocomplete="off" style="text-transform:uppercase;"/><div id="hist-fornecedor" class="hist-fornecedor"></div></div>'+
+        '<div style="display:flex;flex-direction:column;"><input id="f-fornecedor" list="dl-f-fornecedor" placeholder="Fornecedor" autocomplete="off" style="text-transform:uppercase;"/><datalist id="dl-f-fornecedor">'+
+          state.fornecedores.slice().sort(function(a,b){return (a.razaoSocial||"").localeCompare(b.razaoSocial||"");}).map(function(f){return '<option value="'+escapeHTML(f.razaoSocial)+'">';}).join("")+
+        '</datalist><div id="hist-fornecedor" class="hist-fornecedor"></div></div>'+
         '<input id="f-numero-doc" placeholder="Nº do documento" style="text-transform:uppercase;"/>'+
         '<input id="f-valor" type="number" placeholder="Valor (R$)"/>'+
         '<input id="f-vencimento" type="date" value="'+todayISO()+'"/>'+
@@ -6741,6 +6778,13 @@ overflow-x:hidden;}<!DOCTYPE html>
       if(r&&val!==r.cliente){r.cliente=val;saveState();}
     }
   },true);
+
+  // Ao digitar o fornecedor em "Contas a Pagar", busca automaticamente
+  // os dados dele no Cadastro de Fornecedores.
+  document.addEventListener("input",function(e){
+    var t=e.target;
+    if(t&&t.id==="f-fornecedor") atualizarHistFornecedor();
+  });
 
   document.addEventListener("change",function(e){
     var t=e.target;
