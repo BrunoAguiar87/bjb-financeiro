@@ -759,7 +759,7 @@ overflow-x:hidden;}<!DOCTYPE html>
       pagar:{ busca:"", categoria:"", status:"", tipo:"", ordemVenc:"asc", mes:todayISO().slice(0,7), dia:"" },
       receber:{ busca:"", status:"", cliente:"", ordemVenc:"asc", mes:todayISO().slice(0,7), dia:"" },
       clientes:{ busca:"", status:"", segmento:"" },
-      fornecedores:{ busca:"", status:"", segmento:"" },
+      fornecedores:{ busca:"", status:"", segmento:"", mes:"" },
       orcamentos:{ busca:"", status:"", responsavel:"", mes:todayISO().slice(0,7), ordemNumero:"desc" },
       projetos:{ busca:"", status:"", mes:todayISO().slice(0,7) },
       relatorios:{ mesClientes:"", mesCategorias:"", mesResultado:"", mesOrcEmpresa:"", mesOrcResponsavel:"", mesComercial:"" },
@@ -1801,6 +1801,17 @@ overflow-x:hidden;}<!DOCTYPE html>
     return {totalComprado:totalComprado,totalPago:totalPago,emAberto:emAberto,qtd:pag.length};
   }
 
+  // Igual a fornecedorFinanceiro, mas restrito a um mês (AAAA-MM) de vencimento;
+  // mes vazio ("") mantém o comportamento de todos os períodos.
+  function fornecedorFinanceiroMes(razaoSocial,mes){
+    if(!mes) return fornecedorFinanceiro(razaoSocial);
+    var pag=state.payables.filter(function(p){return p.fornecedor===razaoSocial&&(p.vencimento||"").slice(0,7)===mes;});
+    var totalComprado=pag.reduce(function(s,p){return s+p.valor;},0);
+    var totalPago=pag.filter(function(p){return p.status==="pago";}).reduce(function(s,p){return s+p.valor;},0);
+    var emAberto=pag.filter(function(p){return p.status==="pendente";}).reduce(function(s,p){return s+p.valor;},0);
+    return {totalComprado:totalComprado,totalPago:totalPago,emAberto:emAberto,qtd:pag.length};
+  }
+
   // Busca o fornecedor cadastrado ao digitar o nome em "Contas a Pagar"
   // e exibe os dados do cadastro + histórico financeiro automaticamente.
   function buscarFornecedorPorNome(nome){
@@ -1869,7 +1880,7 @@ overflow-x:hidden;}<!DOCTYPE html>
     var cards=lista.length===0
       ?'<p style="color:var(--stone-500);text-align:center;padding:32px 0;">Nenhum fornecedor encontrado.</p>'
       :lista.map(function(fo){
-        var fin=fornecedorFinanceiro(fo.razaoSocial);
+        var fin=fornecedorFinanceiroMes(fo.razaoSocial,f.mes);
         var cls="cliente-card "+(fo.status==="ativo"?"":"inativo");
         var badge=fo.status==="ativo"
           ?'<span class="badge badge-ativo">Ativo</span>'
@@ -1901,7 +1912,10 @@ overflow-x:hidden;}<!DOCTYPE html>
       }).join("");
 
     return '<div class="card">'+
-      '<p class="card-title">Adicionar fornecedor</p>'+
+      '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;flex-wrap:wrap;gap:8px;">'+
+        '<p class="card-title" style="margin:0;">Adicionar fornecedor</p>'+
+        renderMesNav("fornecedores",f.mes)+
+      '</div>'+
       '<div class="form-grid-clientes">'+
         '<input id="fo-razao" placeholder="Razão Social *"/>'+
         '<input id="fo-cnpj" placeholder="CNPJ"/>'+
@@ -3031,14 +3045,16 @@ overflow-x:hidden;}<!DOCTYPE html>
   function exportarFornecedores(){
     if(typeof XLSX==="undefined"){alert("Biblioteca de Excel ainda carregando. Tente novamente.");return;}
     if(!state.fornecedores.length){alert("Nenhum fornecedor cadastrado ainda.");return;}
+    var mes=state.filtros.fornecedores.mes||"";
+    var labelPeriodo=mes?formatMesBR(mes):"Todos os períodos";
     var wb=XLSX.utils.book_new();
-    var rows=[["Razão Social","CNPJ","Contato","Telefone","E-mail","Cidade","Estado","Segmento","Status","Observações","Lançamentos","Total Comprado","Total Pago","Em Aberto"]];
+    var rows=[["Período: "+labelPeriodo],["Razão Social","CNPJ","Contato","Telefone","E-mail","Cidade","Estado","Segmento","Status","Observações","Lançamentos","Total Comprado","Total Pago","Em Aberto"]];
     state.fornecedores.slice().sort(function(a,b){return (a.razaoSocial||"").localeCompare(b.razaoSocial||"");}).forEach(function(f){
-      var fin=fornecedorFinanceiro(f.razaoSocial);
+      var fin=fornecedorFinanceiroMes(f.razaoSocial,mes);
       rows.push([f.razaoSocial,f.cnpj||"",f.contato||"",f.telefone||"",f.email||"",f.cidade||"",f.estado||"",f.segmento||"",f.status==="ativo"?"Ativo":"Inativo",f.observacoes||"",fin.qtd,fin.totalComprado,fin.totalPago,fin.emAberto]);
     });
     XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet(rows),"Fornecedores");
-    XLSX.writeFile(wb,"BJB-Fornecedores-"+todayISO()+".xlsx");
+    XLSX.writeFile(wb,"BJB-Fornecedores-"+(mes||todayISO())+".xlsx");
   }
 
   // Baixa a relação de fornecedores em PDF (cadastro + resumo financeiro).
@@ -3046,9 +3062,11 @@ overflow-x:hidden;}<!DOCTYPE html>
     var jspdf=window.jspdf&&window.jspdf.jsPDF;
     if(!jspdf){alert("jsPDF não carregado. Aguarde e tente novamente.");return;}
     if(!state.fornecedores.length){alert("Nenhum fornecedor cadastrado ainda.");return;}
+    var mes=state.filtros.fornecedores.mes||"";
+    var labelPeriodo=mes?formatMesBR(mes):"Todos os períodos";
     var doc=new jspdf({orientation:"landscape",unit:"mm",format:"a4"});
     var W=297,mx=15;
-    var titulo="Relação de Fornecedores";
+    var titulo="Relação de Fornecedores — "+labelPeriodo;
     // Header
     doc.setFillColor(30,41,59); doc.rect(0,0,W,28,"F");
     doc.setTextColor(255,255,255); doc.setFontSize(14); doc.setFont("helvetica","bold");
@@ -3094,18 +3112,18 @@ overflow-x:hidden;}<!DOCTYPE html>
       return startY+4;
     }
     var cols=[
-      {label:"Razão Social",w:55},{label:"CNPJ",w:26},{label:"Contato",w:32},{label:"Telefone",w:26},
-      {label:"Cidade/UF",w:28},{label:"Segmento",w:30},{label:"Status",w:18},{label:"Em Aberto",w:W-mx*2-215,align:"right"}
+      {label:"Razão Social",w:52},{label:"CNPJ",w:24},{label:"Contato",w:28},{label:"Telefone",w:24},
+      {label:"Segmento",w:26},{label:"Status",w:16},{label:"Total Pago",w:48,align:"right"},
+      {label:"Em Aberto",w:W-mx*2-218,align:"right"}
     ];
     var lista=state.fornecedores.slice().sort(function(a,b){return (a.razaoSocial||"").localeCompare(b.razaoSocial||"");});
-    var totalAberto=0;
+    var totalPago=0,totalAberto=0;
     var rows=lista.map(function(f){
-      var fin=fornecedorFinanceiro(f.razaoSocial);
-      totalAberto+=fin.emAberto;
-      var cidadeUf=[f.cidade,f.estado].filter(Boolean).join("/");
-      return[f.razaoSocial||"",f.cnpj||"-",f.contato||"-",f.telefone||"-",cidadeUf||"-",f.segmento||"-",f.status==="ativo"?"Ativo":"Inativo",formatBRL(fin.emAberto)];
+      var fin=fornecedorFinanceiroMes(f.razaoSocial,mes);
+      totalPago+=fin.totalPago; totalAberto+=fin.emAberto;
+      return[f.razaoSocial||"",f.cnpj||"-",f.contato||"-",f.telefone||"-",f.segmento||"-",f.status==="ativo"?"Ativo":"Inativo",formatBRL(fin.totalPago),formatBRL(fin.emAberto)];
     });
-    rows.push(["TOTAL ("+lista.length+" fornecedores)","","","","","","",formatBRL(totalAberto)]);
+    rows.push(["TOTAL ("+lista.length+" fornecedores)","","","","","",formatBRL(totalPago),formatBRL(totalAberto)]);
     drawTable(cols,rows,36);
     // Footer
     var totalPages=doc.getNumberOfPages();
@@ -3116,7 +3134,7 @@ overflow-x:hidden;}<!DOCTYPE html>
       doc.text("BJB Caldeiraria Industrial | "+titulo,mx,206);
       doc.text("Página "+pg+" de "+totalPages,W-mx,206,{align:"right"});
     }
-    doc.save("BJB-Fornecedores-"+todayISO()+".pdf");
+    doc.save("BJB-Fornecedores-"+(mes||todayISO())+".pdf");
   }
 
   // ── Orçamentos ─────────────────────────────────────────
@@ -6706,6 +6724,9 @@ overflow-x:hidden;}<!DOCTYPE html>
     else if(action==="mes-prev-pagar"){ state.filtros.pagar.mes=mesAnterior(state.filtros.pagar.mes||todayISO().slice(0,7)); render(); }
     else if(action==="mes-next-pagar"){ state.filtros.pagar.mes=mesProximo(state.filtros.pagar.mes||todayISO().slice(0,7)); render(); }
     else if(action==="mes-all-pagar"){ state.filtros.pagar.mes=""; render(); }
+    else if(action==="mes-prev-fornecedores"){ state.filtros.fornecedores.mes=mesAnterior(state.filtros.fornecedores.mes||todayISO().slice(0,7)); render(); }
+    else if(action==="mes-next-fornecedores"){ state.filtros.fornecedores.mes=mesProximo(state.filtros.fornecedores.mes||todayISO().slice(0,7)); render(); }
+    else if(action==="mes-all-fornecedores"){ state.filtros.fornecedores.mes=""; render(); }
     else if(action==="mes-prev-receber"){ state.filtros.receber.mes=mesAnterior(state.filtros.receber.mes||todayISO().slice(0,7)); render(); }
     else if(action==="mes-next-receber"){ state.filtros.receber.mes=mesProximo(state.filtros.receber.mes||todayISO().slice(0,7)); render(); }
     else if(action==="mes-all-receber"){ state.filtros.receber.mes=""; render(); }
