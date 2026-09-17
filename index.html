@@ -710,6 +710,19 @@ overflow-x:hidden;}<!DOCTYPE html>
   }
   var CATEGORIAS = ["Materiais e insumos","Mão de obra","Manutenção de equipamentos","Compra de equipamento","Impostos e taxas","Aluguel e utilidades","Refeição","Combustível","Outros"];
   var TIPOS_DESPESA = ["Discricionária","Mensal"];
+  var ESTADOS_BR = [
+    {sigla:"AC",nome:"Acre"},{sigla:"AL",nome:"Alagoas"},{sigla:"AP",nome:"Amapá"},{sigla:"AM",nome:"Amazonas"},
+    {sigla:"BA",nome:"Bahia"},{sigla:"CE",nome:"Ceará"},{sigla:"DF",nome:"Distrito Federal"},{sigla:"ES",nome:"Espírito Santo"},
+    {sigla:"GO",nome:"Goiás"},{sigla:"MA",nome:"Maranhão"},{sigla:"MT",nome:"Mato Grosso"},{sigla:"MS",nome:"Mato Grosso do Sul"},
+    {sigla:"MG",nome:"Minas Gerais"},{sigla:"PA",nome:"Pará"},{sigla:"PB",nome:"Paraíba"},{sigla:"PR",nome:"Paraná"},
+    {sigla:"PE",nome:"Pernambuco"},{sigla:"PI",nome:"Piauí"},{sigla:"RJ",nome:"Rio de Janeiro"},{sigla:"RN",nome:"Rio Grande do Norte"},
+    {sigla:"RS",nome:"Rio Grande do Sul"},{sigla:"RO",nome:"Rondônia"},{sigla:"RR",nome:"Roraima"},{sigla:"SC",nome:"Santa Catarina"},
+    {sigla:"SP",nome:"São Paulo"},{sigla:"SE",nome:"Sergipe"},{sigla:"TO",nome:"Tocantins"}
+  ];
+  // Gera um <datalist> de estados brasileiros (sigla + nome) para autocomplete em campos "Estado".
+  function datalistEstadosBR(id){
+    return '<datalist id="'+id+'">'+ESTADOS_BR.map(function(u){return '<option value="'+u.sigla+'">'+u.sigla+' — '+u.nome+'</option>';}).join("")+'</datalist>';
+  }
   var TIPOS_SERVICO = ["Fabricação","Manutenção","Montagem","Instalação","Reforma","Projeto","Outros"];
   var CAT_COLORS = {
     "Materiais e insumos":"#c97a1b",
@@ -1855,7 +1868,7 @@ overflow-x:hidden;}<!DOCTYPE html>
         '<input id="fo-telefone" placeholder="Telefone"/>'+
         '<input id="fo-email" placeholder="E-mail"/>'+
         '<input id="fo-cidade" placeholder="Cidade"/>'+
-        '<input id="fo-estado" placeholder="Estado"/>'+
+        '<input id="fo-estado" list="dl-fo-estado" placeholder="Estado (UF)" autocomplete="off" maxlength="2" style="text-transform:uppercase;"/>'+datalistEstadosBR("dl-fo-estado")+
       '</div>'+
       '<div style="display:grid;grid-template-columns:1fr 2fr;gap:8px;margin-bottom:8px;">'+
         '<input id="fo-segmento" placeholder="Segmento (ex: Aço, Químicos...)"/>'+
@@ -1981,7 +1994,7 @@ overflow-x:hidden;}<!DOCTYPE html>
         '<input id="c-telefone" placeholder="Telefone"/>'+
         '<input id="c-email" placeholder="E-mail"/>'+
         '<input id="c-cidade" placeholder="Cidade"/>'+
-        '<input id="c-estado" placeholder="Estado"/>'+
+        '<input id="c-estado" list="dl-c-estado" placeholder="Estado (UF)" autocomplete="off" maxlength="2" style="text-transform:uppercase;"/>'+datalistEstadosBR("dl-c-estado")+
       '</div>'+
       '<div style="display:grid;grid-template-columns:1fr 2fr;gap:8px;margin-bottom:8px;">'+
         '<input id="c-segmento" placeholder="Segmento (ex: Indústria, Mineração...)"/>'+
@@ -5882,7 +5895,7 @@ overflow-x:hidden;}<!DOCTYPE html>
           '</div>'+
           '<div class="form-grid-3" style="margin-bottom:12px">'+
             '<div><label style="font-size:12px;color:#52525b">Cidade</label><input id="ec-cidade" value="'+escapeHTML(c.cidade||'')+'"/></div>'+
-            '<div><label style="font-size:12px;color:#52525b">Estado</label><input id="ec-estado" value="'+escapeHTML(c.estado||'')+'"/></div>'+
+            '<div><label style="font-size:12px;color:#52525b">Estado</label><input id="ec-estado" list="dl-ec-estado" autocomplete="off" maxlength="2" value="'+escapeHTML(c.estado||'')+'" style="text-transform:uppercase;"/>'+datalistEstadosBR("dl-ec-estado")+'</div>'+
             '<div><label style="font-size:12px;color:#52525b">Observações</label><input id="ec-obs" value="'+escapeHTML(c.observacoes||'')+'"/></div>'+
           '</div>'+
           '<p style="font-size:13px;font-weight:600;color:#334155;margin:0 0 6px;">Contato principal</p>'+
@@ -5923,7 +5936,7 @@ overflow-x:hidden;}<!DOCTYPE html>
           '</div>'+
           '<div class="form-grid-3" style="margin-bottom:12px">'+
             '<div><label style="font-size:12px;color:#52525b">Cidade</label><input id="ef-cidade" value="'+escapeHTML(fo.cidade||'')+'"/></div>'+
-            '<div><label style="font-size:12px;color:#52525b">Estado</label><input id="ef-estado" value="'+escapeHTML(fo.estado||'')+'"/></div>'+
+            '<div><label style="font-size:12px;color:#52525b">Estado</label><input id="ef-estado" list="dl-ef-estado" autocomplete="off" maxlength="2" value="'+escapeHTML(fo.estado||'')+'" style="text-transform:uppercase;"/>'+datalistEstadosBR("dl-ef-estado")+'</div>'+
             '<div><label style="font-size:12px;color:#52525b">Observações</label><input id="ef-obs" value="'+escapeHTML(fo.observacoes||'')+'"/></div>'+
           '</div>'+
           '<div class="form-row" style="margin-top:12px">'+
