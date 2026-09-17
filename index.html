@@ -82,6 +82,7 @@ overflow-x:hidden;}<!DOCTYPE html>
   .form-grid-4{display:grid;grid-template-columns:1fr 1fr 1fr 1fr;gap:8px;margin-bottom:8px;}
   .form-row{display:flex;gap:8px;flex-wrap:wrap;align-items:center;}
   input,select,textarea{border:1px solid var(--stone-300);border-radius:6px;padding:9px 10px;font-size:14px;font-family:inherit;width:100%;transition:border-color .15s;outline:none;}
+  input:not([type]),input[type="text"],textarea{text-transform:uppercase;}
   input:focus,select:focus,textarea:focus{border-color:var(--amber);}
   .full-width{width:100%;margin-bottom:10px;}
 
@@ -1595,6 +1596,48 @@ overflow-x:hidden;}<!DOCTYPE html>
     if(!window.confirm("Remover este cliente?")) return;
     state.clientes=state.clientes.filter(function(c){return c.id!==id;});
     saveState();render();
+  }
+
+  // Converte para MAIÚSCULA os textos já cadastrados (antes de o sistema
+  // passar a forçar maiúscula automaticamente na digitação). Não mexe em
+  // categoria/status/tipo (valores fixos comparados no código), datas,
+  // valores, e-mails ou IDs, para não quebrar filtros e cores.
+  function upStr(v){ return (typeof v==="string"&&v)?v.toUpperCase():v; }
+  function migrarDadosParaMaiusculas(){
+    if(!window.confirm("Isso vai converter para MAIÚSCULA todos os textos já cadastrados (descrições, fornecedores, clientes, observações, endereços etc.) em Contas a Pagar, Contas a Receber, Clientes, Fornecedores, Orçamentos e Projetos.\n\nCategoria, status, datas, valores e e-mails NÃO serão alterados.\n\nDeseja continuar?")) return;
+    state.payables.forEach(function(p){
+      p.descricao=upStr(p.descricao); p.fornecedor=upStr(p.fornecedor);
+      p.numeroDocumento=upStr(p.numeroDocumento); p.observacao=upStr(p.observacao);
+    });
+    state.receivables.forEach(function(r){
+      r.cliente=upStr(r.cliente); r.numeroDocumento=upStr(r.numeroDocumento);
+      r.nf=upStr(r.nf); r.orcamento=upStr(r.orcamento); r.observacao=upStr(r.observacao);
+    });
+    state.clientes.forEach(function(c){
+      c.razaoSocial=upStr(c.razaoSocial); c.cnpj=upStr(c.cnpj); c.contato=upStr(c.contato);
+      c.telefone=upStr(c.telefone); c.cidade=upStr(c.cidade); c.estado=upStr(c.estado);
+      c.segmento=upStr(c.segmento); c.observacoes=upStr(c.observacoes);
+      (c.contatos||[]).forEach(function(ct){ ct.nome=upStr(ct.nome); ct.cargo=upStr(ct.cargo); ct.telefone=upStr(ct.telefone); });
+    });
+    state.fornecedores.forEach(function(f){
+      f.razaoSocial=upStr(f.razaoSocial); f.cnpj=upStr(f.cnpj); f.contato=upStr(f.contato);
+      f.telefone=upStr(f.telefone); f.cidade=upStr(f.cidade); f.estado=upStr(f.estado);
+      f.segmento=upStr(f.segmento); f.observacoes=upStr(f.observacoes);
+    });
+    state.orcamentos.forEach(function(o){
+      o.numero=upStr(o.numero); o.cliente=upStr(o.cliente); o.descricao=upStr(o.descricao);
+      o.cnpjCliente=upStr(o.cnpjCliente); o.responsavel=upStr(o.responsavel);
+      o.observacoes=upStr(o.observacoes); o.condicaoPagamento=upStr(o.condicaoPagamento);
+      (o.servicos||[]).forEach(function(s){ s.descricao=upStr(s.descricao); });
+      (o.maoDeObra||[]).forEach(function(m){ m.descricao=upStr(m.descricao); });
+      (o.materiais||[]).forEach(function(m){ m.descricao=upStr(m.descricao); m.ncm=upStr(m.ncm); m.unidade=upStr(m.unidade); });
+    });
+    state.projetos.forEach(function(pj){
+      pj.nome=upStr(pj.nome); pj.cliente=upStr(pj.cliente); pj.descricao=upStr(pj.descricao);
+      (pj.materiais||[]).forEach(function(m){ m.descricao=upStr(m.descricao); m.unidade=upStr(m.unidade); m.fornecedor=upStr(m.fornecedor); });
+    });
+    saveState();render();
+    alert("Pronto! Os textos já cadastrados foram convertidos para maiúscula.");
   }
 
   function toggleClienteStatus(id){
@@ -5610,6 +5653,11 @@ overflow-x:hidden;}<!DOCTYPE html>
       '</div>'+
     '</div>'+
     '<div class="card">'+
+      '<p class="card-title">Padronizar texto em MAIÚSCULA</p>'+
+      '<p class="config-text">Todo campo de texto digitado no sistema agora já é salvo em maiúscula automaticamente. Use o botão abaixo uma vez para converter também os registros que já estavam cadastrados antes dessa mudança (descrições, fornecedores, clientes, endereços, observações etc.). Categoria, status, datas, valores e e-mails não são alterados.</p>'+
+      '<button class="btn-secondary" data-action="migrar-maiusculas">'+icon("refresh",15)+' Converter cadastros existentes para maiúscula</button>'+
+    '</div>'+
+    '<div class="card">'+
       '<p class="card-title">Geração de cobrança por IA (opcional)</p>'+
       '<p class="config-text">Sem chave, o painel gera cobranças usando modelos prontos, sem internet. Com sua chave Anthropic (console.anthropic.com), as mensagens são personalizadas por IA.</p>'+
       '<p class="config-text"><strong>Atenção:</strong> nunca compartilhe o arquivo com a chave preenchida.</p>'+
@@ -6504,6 +6552,7 @@ overflow-x:hidden;}<!DOCTYPE html>
     else if(action==="exportar-pdf-relorc") exportarRelatorioOrcPDF();
     else if(action==="exportar-rel-secao"){ exportarRelSecaoPDF(btn.dataset.secao||"",btn.dataset.mes||""); }
     else if(action==="exportar-dados"||action==="export-dados") exportarDados();
+    else if(action==="migrar-maiusculas") migrarDadosParaMaiusculas();
     else if(action==="open-cobranca") openCobranca(id);
     else if(action==="gerar-cobranca") gerarCobranca(btn.dataset.tom);
     else if(action==="copiar-texto"){
@@ -6797,11 +6846,36 @@ overflow-x:hidden;}<!DOCTYPE html>
     }
   },true);
 
+  // Converte automaticamente para MAIÚSCULAS o que for digitado em qualquer
+  // campo de texto do sistema. Ficam de fora apenas os tipos onde maiúsculas
+  // não fazem sentido ou quebrariam a funcionalidade: senha/API key
+  // (login, chaves de API), número, data/mês e e-mail (para não atrapalhar
+  // o envio de mensagens).
+  var TIPOS_SEM_MAIUSCULA={password:1,number:1,date:1,month:1,email:1,file:1,hidden:1,checkbox:1,radio:1,button:1,color:1,range:1,time:1,"datetime-local":1};
+  function forcarMaiusculas(t){
+    if(!t) return false;
+    var tag=t.tagName;
+    if(tag!=="INPUT"&&tag!=="TEXTAREA") return false;
+    var tipo=(t.type||"text").toLowerCase();
+    if(TIPOS_SEM_MAIUSCULA[tipo]) return false;
+    var val=t.value;
+    if(val==null) return false;
+    var maiuscula=val.toUpperCase();
+    if(val===maiuscula) return false;
+    var ini=t.selectionStart,fim=t.selectionEnd;
+    t.value=maiuscula;
+    if(typeof ini==="number"){
+      try{ t.setSelectionRange(ini,fim); }catch(err){}
+    }
+    return true;
+  }
+
   // Ao digitar o fornecedor em "Contas a Pagar", busca automaticamente
   // os dados dele no Cadastro de Fornecedores.
   document.addEventListener("input",function(e){
     var t=e.target;
     if(!t) return;
+    forcarMaiusculas(t);
     if(t.id==="f-fornecedor") atualizarHistFornecedor("f-fornecedor","hist-fornecedor");
     else if(t.id==="ep-fornecedor") atualizarHistFornecedor("ep-fornecedor","hist-ep-fornecedor");
   });
