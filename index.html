@@ -1753,9 +1753,11 @@ overflow-x:hidden;}<!DOCTYPE html>
     return state.fornecedores.find(function(f){return (f.razaoSocial||"").trim().toLowerCase()===alvo;})||null;
   }
 
-  function atualizarHistFornecedor(){
-    var elInput=document.getElementById("f-fornecedor");
-    var elHist=document.getElementById("hist-fornecedor");
+  function atualizarHistFornecedor(inputId,histId){
+    inputId=inputId||"f-fornecedor";
+    histId=histId||"hist-fornecedor";
+    var elInput=document.getElementById(inputId);
+    var elHist=document.getElementById(histId);
     if(!elInput||!elHist) return;
     var fo=buscarFornecedorPorNome(elInput.value);
     if(!fo){ elHist.style.display="none"; elHist.innerHTML=""; return; }
@@ -5936,7 +5938,9 @@ overflow-x:hidden;}<!DOCTYPE html>
       var p=m.item;
       body='<div class="form-grid-3" style="margin-bottom:8px">'+
         '<div><label style="font-size:12px;color:#52525b">Descrição</label><input id="ep-descricao" value="'+escapeHTML(p.descricao||'')+'" style="text-transform:uppercase;"/></div>'+
-        '<div><label style="font-size:12px;color:#52525b">Fornecedor</label><input id="ep-fornecedor" value="'+escapeHTML(p.fornecedor||'')+'" style="text-transform:uppercase;"/></div>'+
+        '<div><label style="font-size:12px;color:#52525b">Fornecedor</label><input id="ep-fornecedor" list="dl-ep-fornecedor" autocomplete="off" value="'+escapeHTML(p.fornecedor||'')+'" style="text-transform:uppercase;"/><datalist id="dl-ep-fornecedor">'+
+          state.fornecedores.slice().sort(function(a,b){return (a.razaoSocial||"").localeCompare(b.razaoSocial||"");}).map(function(f){return '<option value="'+escapeHTML(f.razaoSocial)+'">';}).join("")+
+        '</datalist><div id="hist-ep-fornecedor" class="hist-fornecedor"></div></div>'+
         '<div><label style="font-size:12px;color:#52525b">Nº Documento</label><input id="ep-numero-doc" value="'+escapeHTML(p.numeroDocumento||'')+'" style="text-transform:uppercase;"/></div>'+
       '</div>'+
       '<div class="form-grid-4" style="margin-bottom:12px">'+
@@ -5966,6 +5970,7 @@ overflow-x:hidden;}<!DOCTYPE html>
           '<div class="modal-header"><h3>Editar conta a pagar</h3><button class="icon-btn" data-action="close-modal">'+icon("x",18)+'</button></div>'+
           body+
         '</div></div>';
+      atualizarHistFornecedor("ep-fornecedor","hist-ep-fornecedor");
       return;
     }
 
@@ -6783,7 +6788,9 @@ overflow-x:hidden;}<!DOCTYPE html>
   // os dados dele no Cadastro de Fornecedores.
   document.addEventListener("input",function(e){
     var t=e.target;
-    if(t&&t.id==="f-fornecedor") atualizarHistFornecedor();
+    if(!t) return;
+    if(t.id==="f-fornecedor") atualizarHistFornecedor("f-fornecedor","hist-fornecedor");
+    else if(t.id==="ep-fornecedor") atualizarHistFornecedor("ep-fornecedor","hist-ep-fornecedor");
   });
 
   document.addEventListener("change",function(e){
