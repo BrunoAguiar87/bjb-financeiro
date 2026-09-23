@@ -4523,7 +4523,15 @@ overflow-x:hidden;}<!DOCTYPE html>
       statsOrc[s]={n:0,val:0};
       orcMes.forEach(function(o){if(o.status===s){statsOrc[s].n++;statsOrc[s].val+=(o.valor||0);}});
     });
-    var nEnviados=(statsOrc.enviado.n+statsOrc.aprovado.n);
+    // "Enviados" = todos os orçamentos que já foram enviados ao cliente (aguardando + aprovados + recusados).
+    // Rascunhos não contam; recusado só conta se chegou a ser enviado.
+    var totalEnviados={n:0,val:0};
+    orcMes.forEach(function(o){
+      var foiEnviado=o.status==="enviado"||o.status==="aprovado"||
+        (o.status==="recusado"&&((o.statusLog&&o.statusLog.length?o.statusLog.some(function(l){return l.status==="enviado"||l.status==="aprovado";}):!!o.dataEnvio)));
+      if(foiEnviado){totalEnviados.n++;totalEnviados.val+=(o.valor||0);}
+    });
+    var nEnviados=totalEnviados.n;
     var taxaConv=nEnviados>0?Math.round(statsOrc.aprovado.n/nEnviados*100):0;
     var nSemResposta=orcMes.filter(function(o){
       if(o.status!=="enviado"||!o.dataEnvio) return false;
@@ -4536,7 +4544,7 @@ overflow-x:hidden;}<!DOCTYPE html>
       {s:"aprovado",label:"Aprovados",icon:"✅"}
     ];
     var cardsHtml=cardsDefs.map(function(d){
-      var st=statsOrc[d.s];
+      var st=d.s==="enviado"?totalEnviados:statsOrc[d.s];
       var cor=STATUS_ORC_COLOR[d.s];
       var destaque=d.s==="aprovado"||d.s==="enviado";
       return '<div class="sumario-card" style="border-top:3px solid '+cor+';">'+
@@ -4547,6 +4555,7 @@ overflow-x:hidden;}<!DOCTYPE html>
         (destaque?'<div style="font-size:13px;font-weight:600;color:var(--navy);">'+formatBRL(st.val)+'</div>':
           '<div style="font-size:12px;color:var(--stone-500);">'+st.n+' orçamento'+(st.n!==1?'s':'')+'</div>')+
         (d.s==="aprovado"?'<div style="font-size:11px;color:var(--stone-500);margin-top:2px;">Conversão: <strong style="color:var(--navy);">'+taxaConv+'%</strong></div>':'')+
+        (d.s==="enviado"?'<div style="font-size:11px;color:var(--stone-500);margin-top:2px;">'+statsOrc.enviado.n+' aguardando resposta</div>':'')+
         (d.s==="enviado"&&nSemResposta?'<div style="font-size:11px;color:#c97a1b;margin-top:2px;">⚠ '+nSemResposta+' sem resposta</div>':'')+
       '</div>';
     }).join("");
