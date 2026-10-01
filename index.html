@@ -5276,7 +5276,14 @@ overflow-x:hidden;}<!DOCTYPE html>
     var osAtivas=osAtivasTodas.filter(function(p){return pjOverlapMes(p,mesSel);});
     var osEmAtraso=osAtivas.filter(function(p){return p.dataFim&&p.dataFim<hoje;});
     var osCarteira=state.projetos.filter(function(p){return ["em_andamento","esperando_pc","pausado"].indexOf(p.status)!==-1&&pjOverlapMes(p,mesSel);});
-    var receitaCarteira=osCarteira.reduce(function(s,pj){return s+getProjetoStats(pj).receitaPrevista;},0);
+    // Receita em carteira = saldo a faturar das OS em carteira (valor do orçamento − tudo já lançado em Contas a Receber para esse orçamento)
+    var receitaCarteiraTotal=osCarteira.reduce(function(s,pj){return s+getProjetoStats(pj).receitaPrevista;},0);
+    var receitaCarteira=osCarteira.reduce(function(s,pj){
+      var orc=state.orcamentos.find(function(o){return o.id===pj.orcamentoRef;});
+      if(!orc) return s;
+      var faturado=state.receivables.filter(function(r){return r.orcamento&&r.orcamento===orc.numero;}).reduce(function(t,r){return t+(r.valor||0);},0);
+      return s+Math.max((orc.valor||0)-faturado,0);
+    },0);
     var receitaAtivas=osAtivas.reduce(function(s,pj){return s+getProjetoStats(pj).receitaPrevista;},0);
     var ticketMedio=osAtivas.length>0?receitaAtivas/osAtivas.length:0;
     var orcamentosBase=mesSel?state.orcamentos.filter(function(o){return ((o.dataEnvio||o.data||"").slice(0,7))===mesSel;}):state.orcamentos;
@@ -5332,7 +5339,7 @@ overflow-x:hidden;}<!DOCTYPE html>
       "<div class='stats-grid' style='grid-template-columns:repeat(auto-fit,minmax(150px,1fr));'>"+
         kpi("OS em andamento",String(osAtivas.length)+" OS","ativas",osAtivas.length>0?"#1d6fa4":"#6b7280")+
         kpi("OS em atraso",osEmAtraso.length>0?String(osEmAtraso.length)+" OS":"Nenhuma",osEmAtraso.length>0?"prazo vencido":"✓ em dia",osEmAtraso.length>0?"#c1440e":"#15803d")+
-        kpi("Receita em carteira",formatBRL(receitaCarteira),"OS ativas + pausadas","#7c3aed")+
+        kpi("Receita em carteira",formatBRL(receitaCarteira),"saldo a faturar · de "+formatBRL(receitaCarteiraTotal)+" contratado (OS ativas + pausadas)","#7c3aed")+
         kpi("Ticket médio / OS",osAtivas.length>0?formatBRL(ticketMedio):"—","OS em andamento","#0891b2")+
       "</div>"+
       (osEmAtraso.length>0?"<div style='background:#fff5f5;border:1px solid #fecaca;border-radius:8px;padding:8px 14px;margin-top:8px;font-size:12px;'><strong style='color:#c1440e;'>OS com prazo vencido: </strong>"+osEmAtraso.map(function(pj){var dias=Math.floor((new Date(hoje)-new Date(pj.dataFim))/86400000);return "<span style='margin-right:16px;color:#7f1d1d;'>"+escapeHTML(pj.nome)+" <span style='color:#c1440e;'>("+dias+"d em atraso)</span></span>";}).join("")+"</div>":"")+
