@@ -2877,13 +2877,34 @@ overflow-x:hidden;}<!DOCTYPE html>
     linha(y); y=spacer(y,2);
     y=itemDRE("(=)","Receita Líquida Realizada",dre.recebido,y,true,dre.recebido>=0?[22,101,52]:[185,28,28]);
     y=spacer(y,6);
-    // ── DESPESAS ──
-    y=secaoTitulo("DESPESAS OPERACIONAIS",y);
-    CATEGORIAS.forEach(function(cat){
-      if(catMes[cat]>0) y=itemDRE("(-)","  "+cat,catMes[cat],y);
+    // ── MÃO DE OBRA COMO % DA RECEITA (6 meses até o mês de referência) ──
+    y=secaoTitulo("MÃO DE OBRA COMO % DA RECEITA — 6 MESES ATÉ "+formatMesBR(mes).toUpperCase(),y);
+    var mesesMO=(function(){var arr=[];var pp=mes.split("-"),yy=parseInt(pp[0]),mm=parseInt(pp[1])-1;for(var i=5;i>=0;i--){var d=new Date(yy,mm-i,1);arr.push(d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0"));}return arr;})();
+    doc.setFontSize(8); doc.setFont("helvetica","bold"); doc.setTextColor(100,116,139);
+    doc.text("Mês",mx+3,y+4);
+    doc.text("Receita total",W-mx-82,y+4,{align:"right"});
+    doc.text("Mão de obra",W-mx-42,y+4,{align:"right"});
+    doc.text("% da receita",W-mx-2,y+4,{align:"right"});
+    y+=6; linha(y); y+=1;
+    mesesMO.forEach(function(m,i){
+      var recM=state.receivables.filter(function(r){return (r.vencimento||"").slice(0,7)===m;}).reduce(function(s,r){return s+r.valor;},0);
+      var maoM=state.payables.filter(function(p){return (p.vencimento||"").slice(0,7)===m&&p.categoria==="Mão de obra";}).reduce(function(s,p){return s+p.valor;},0);
+      var pctM=recM>0?(maoM/recM*100):null;
+      var ref=(m===mes);
+      if(ref){doc.setFillColor(254,249,231);doc.rect(mx,y,W-mx*2,7,"F");}
+      else if(i%2===0){doc.setFillColor(248,250,252);doc.rect(mx,y,W-mx*2,7,"F");}
+      doc.setFontSize(8); doc.setFont("helvetica",ref?"bold":"normal"); doc.setTextColor(30,41,59);
+      doc.text(formatMesBR(m),mx+3,y+5);
+      doc.text(formatBRL(recM),W-mx-82,y+5,{align:"right"});
+      doc.text(formatBRL(maoM),W-mx-42,y+5,{align:"right"});
+      var corM=pctM===null?[107,114,128]:pctM>40?[193,68,14]:pctM>25?[201,122,27]:[21,128,61];
+      doc.setFont("helvetica","bold"); doc.setTextColor(corM[0],corM[1],corM[2]);
+      doc.text(pctM!==null?pctM.toFixed(1)+"%":"—",W-mx-2,y+5,{align:"right"});
+      y+=7;
     });
-    linha(y); y=spacer(y,2);
-    y=itemDRE("(=)","Total de Despesas Realizadas",dre.despPago,y,true,[185,28,28]);
+    doc.setFontSize(7); doc.setFont("helvetica","italic"); doc.setTextColor(120,120,120);
+    doc.text("Receita = faturamento lançado no mês; mão de obra = lançamentos da categoria no mês. Verde: até 25% · Laranja: 25–40% · Vermelho: acima de 40%.",mx+2,y+4);
+    y+=6;
     y=spacer(y,6);
     // ── RESULTADO ──
     y=secaoTitulo("RESULTADO",y);
