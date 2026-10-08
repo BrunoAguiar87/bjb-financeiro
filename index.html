@@ -1446,7 +1446,7 @@ overflow-x:hidden;}<!DOCTYPE html>
       if(r.id!==id) return r;
       var novo=r.status==="recebido"?"pendente":"recebido";
       state.saldoAtual=Math.round((state.saldoAtual+(novo==="recebido"?r.valor:-r.valor))*100)/100;
-      recUpdated=Object.assign({},r,{status:novo});
+      recUpdated=Object.assign({},r,{status:novo,dataRecebimento:novo==="recebido"?todayISO():""});
       return recUpdated;
     });
     if(recUpdated){
@@ -5218,6 +5218,325 @@ overflow-x:hidden;}<!DOCTYPE html>
     XLSX.writeFile(wb,relPagNomeArquivo(f,"xlsx"));
   }
 
+  // ── Relatório de Recebimentos (Contas a Receber: filtros + PDF / Excel / Imprimir) ──
+  function relRecFiltros(){
+    if(!state.filtros.relRec){
+      var m=todayISO().slice(0,7);
+      state.filtros.relRec={de:m+"-01",ate:fimDoMes(m),base:"venc",status:"",cliente:"",agrupar:""};
+    }
+    return state.filtros.relRec;
+  }
+  var REL_REC_ST_LABEL={recebido:"Recebido",pendente:"A vencer",atrasado:"Atrasado"};
+  var REL_REC_FILTRO_ST={"":"Todos",recebido:"Recebidos",pendente:"A vencer",atrasado:"Atrasados",aberto:"Em aberto (a vencer + atrasados)"};
+  var REL_REC_AGRUP={"":"Sem agrupamento",cliente:"Cliente",atraso:"Faixa de atraso"};
+  var REL_REC_FAIXAS=["Atrasado há mais de 90 dias","Atrasado de 61 a 90 dias","Atrasado de 31 a 60 dias","Atrasado de 1 a 30 dias","A vencer","Recebido"];
+  function relRecStatus(r){ if(r.status==="recebido") return "recebido"; return isVencida(r)?"atrasado":"pendente"; }
+  function relRecDiasAtraso(r){
+    if(relRecStatus(r)!=="atrasado") return 0;
+    var a=new Date((r.vencimento||todayISO())+"T12:00:00"), b=new Date(todayISO()+"T12:00:00");
+    return Math.max(0,Math.round((b-a)/86400000));
+  }
+  function relRecFaixa(r){
+    var st=relRecStatus(r);
+    if(st==="recebido") return "Recebido";
+    if(st==="pendente") return "A vencer";
+    var d=relRecDiasAtraso(r);
+    return d>90?REL_REC_FAIXAS[0]:d>60?REL_REC_FAIXAS[1]:d>30?REL_REC_FAIXAS[2]:REL_REC_FAIXAS[3];
+  }
+  function relRecData(r,base){ if(base==="receb") return r.status==="recebido"?(r.dataRecebimento||r.vencimento||""):""; return r.vencimento||""; }
+  function relRecPreset(preset){
+    var f=relRecFiltros(), hoje=todayISO(), m=hoje.slice(0,7);
+    if(preset==="mes-atual"){ f.base="venc"; f.de=m+"-01"; f.ate=fimDoMes(m); f.status=""; }
+    else if(preset==="mes-anterior"){ var ma=mesAnterior(m); f.base="venc"; f.de=ma+"-01"; f.ate=fimDoMes(ma); f.status=""; }
+    else if(preset==="recebidos-mes"){ f.base="receb"; f.de=m+"-01"; f.ate=fimDoMes(m); f.status="recebido"; }
+    else if(preset==="prox15"){ f.base="venc"; f.de=hoje; f.ate=relPagAddDias(hoje,15); f.status="pendente"; }
+    else if(preset==="atrasadas"){ f.base="venc"; f.de=""; f.ate=hoje; f.status="atrasado"; f.agrupar="atraso"; }
+  }
+  function relRecDados(){
+    var f=relRecFiltros();
+    var lista=state.receivables.filter(function(r){
+      var d=relRecData(r,f.base);
+      if(!d) return false;
+      if(f.de&&d<f.de) return false;
+      if(f.ate&&d>f.ate) return false;
+      var st=relRecStatus(r);
+      if(f.status==="aberto"){ if(st==="recebido") return false; }
+      else if(f.status&&st!==f.status) return false;
+      if(f.cliente&&(r.cliente||"")!==f.cliente) return false;
+      return true;
+    });
+    lista.sort(function(a,b){
+      var da=relRecData(a,f.base),db=relRecData(b,f.base);
+      if(da!==db) return da<db?-1:1;
+      return (a.cliente||"").localeCompare(b.cliente||"");
+    });
+    var grupos=[];
+    if(f.agrupar){
+      var mapa={};
+      lista.forEach(function(r){
+        var k=f.agrupar==="cliente"?(r.cliente||"(sem cliente)"):relRecFaixa(r);
+        if(!mapa[k]){ mapa[k]={nome:k,itens:[],total:0}; grupos.push(mapa[k]); }
+        mapa[k].itens.push(r); mapa[k].total+=Number(r.valor)||0;
+      });
+      if(f.agrupar==="atraso") grupos.sort(function(a,b){return REL_REC_FAIXAS.indexOf(a.nome)-REL_REC_FAIXAS.indexOf(b.nome);});
+      else grupos.sort(function(a,b){return b.total-a.total;});
+    } else {
+      grupos=[{nome:"",itens:lista,total:0}];
+    }
+    var tot={qtd:lista.length,total:0,recebido:0,aberto:0,atrasado:0};
+    lista.forEach(function(r){
+      var v=Number(r.valor)||0, st=relRecStatus(r);
+      tot.total+=v;
+      if(st==="recebido") tot.recebido+=v; else { tot.aberto+=v; if(st==="atrasado") tot.atrasado+=v; }
+    });
+    if(!f.agrupar) grupos[0].total=tot.total;
+    return {f:f,lista:lista,grupos:grupos,tot:tot};
+  }
+  function relRecDescricaoFiltros(f){
+    var partes=[(f.base==="receb"?"Data de recebimento":"Vencimento")+": "+(f.de?formatDateBR(f.de):"desde o início")+" até "+(f.ate?formatDateBR(f.ate):"sem limite")];
+    partes.push("Status: "+(REL_REC_FILTRO_ST[f.status||""]||"Todos"));
+    if(f.cliente) partes.push("Cliente: "+f.cliente);
+    if(f.agrupar) partes.push("Agrupado por "+REL_REC_AGRUP[f.agrupar].toLowerCase());
+    return partes.join("  |  ");
+  }
+  function relRecNomeArquivo(f,ext){ return "Recebimentos_BJB_"+(f.de||"inicio")+"_a_"+(f.ate||"hoje")+"."+ext; }
+  function renderRelRecebimentos(){
+    var R=relRecDados(), f=R.f, t=R.tot;
+    var cls={}; state.receivables.forEach(function(r){ if(r.cliente) cls[r.cliente]=1; });
+    var cliList=Object.keys(cls).sort(function(a,b){return a.localeCompare(b);});
+    var sel='border:1px solid var(--stone-300);border-radius:6px;padding:5px 8px;font-size:12px;width:100%;box-sizing:border-box;';
+    function opt(v,l,cur){ return '<option value="'+escapeHTML(v)+'"'+(cur===v?' selected':'')+'>'+escapeHTML(l)+'</option>'; }
+    function campo(txt,ctrl){ return '<label style="display:flex;flex-direction:column;gap:3px;font-size:11px;color:var(--stone-500);font-weight:600;">'+txt+ctrl+'</label>'; }
+    var presets=[["mes-atual","Mês atual"],["mes-anterior","Mês anterior"],["recebidos-mes","Recebidos no mês"],["prox15","Próximos 15 dias"],["atrasadas","Atrasadas"]];
+    var btnS='font-size:12px;padding:5px 10px;';
+    var html='<div class="card" id="rel-recebimentos">'+
+      '<div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:10px;">'+
+        '<p class="card-title" style="margin:0;">'+icon("download",15)+' Relatório de Contas a Receber</p>'+
+        '<div style="display:flex;gap:6px;flex-wrap:wrap;">'+
+          '<button class="btn-secondary" style="'+btnS+'" data-action="relrec-print" title="Abre o PDF pronto para imprimir">Imprimir</button>'+
+          '<button class="btn-secondary" style="'+btnS+'" data-action="relrec-excel">'+icon("download",13)+' Excel</button>'+
+          '<button class="btn-primary" style="'+btnS+'" data-action="relrec-pdf">'+icon("download",13)+' PDF</button>'+
+        '</div>'+
+      '</div>'+
+      '<div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px;align-items:center;">'+
+        '<span style="font-size:11px;color:var(--stone-500);font-weight:600;">Atalhos:</span>'+
+        presets.map(function(p){ return '<button class="btn-secondary" style="font-size:11px;padding:3px 9px;border-radius:999px;" data-action="relrec-preset" data-preset="'+p[0]+'">'+p[1]+'</button>'; }).join("")+
+        '<button class="filter-clear" style="font-size:11px;" data-action="relrec-limpar">Limpar filtros</button>'+
+      '</div>'+
+      '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px;margin-bottom:12px;">'+
+        campo("Filtrar data por",'<select id="relrec-base" style="'+sel+'">'+opt("venc","Vencimento",f.base)+opt("receb","Data de recebimento",f.base)+'</select>')+
+        campo("De",'<input type="date" id="relrec-de" style="'+sel+'" value="'+(f.de||"")+'"/>')+
+        campo("Até",'<input type="date" id="relrec-ate" style="'+sel+'" value="'+(f.ate||"")+'"/>')+
+        campo("Status",'<select id="relrec-status" style="'+sel+'">'+["","recebido","pendente","atrasado","aberto"].map(function(s){return opt(s,REL_REC_FILTRO_ST[s],f.status||"");}).join("")+'</select>')+
+        campo("Cliente",'<select id="relrec-cliente" style="'+sel+'">'+opt("","Todos",f.cliente||"")+cliList.map(function(n){return opt(n,n,f.cliente||"");}).join("")+'</select>')+
+        campo("Agrupar por",'<select id="relrec-agrupar" style="'+sel+'">'+["","cliente","atraso"].map(function(a){return opt(a,REL_REC_AGRUP[a],f.agrupar||"");}).join("")+'</select>')+
+      '</div>';
+    function box(lbl,val,cor){ return '<div style="background:var(--stone-50);border:1px solid var(--stone-200);border-radius:8px;padding:8px 12px;"><div style="font-size:11px;color:var(--stone-500);font-weight:600;">'+lbl+'</div><div style="font-size:16px;font-weight:700;'+(cor?'color:'+cor+';':'')+'">'+val+'</div></div>'; }
+    html+='<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:8px;margin-bottom:12px;">'+
+      box("Títulos",t.qtd)+box("Total",formatBRL(t.total))+box("Recebido",formatBRL(t.recebido),"var(--green)")+
+      box("Em aberto",formatBRL(t.aberto)+(t.atrasado?'<span style="font-size:11px;font-weight:600;color:var(--red);display:block;">'+formatBRL(t.atrasado)+' atrasado</span>':''),"var(--amber)")+
+    '</div>';
+    if(f.base==="receb") html+='<p style="font-size:11px;color:var(--stone-500);margin:-4px 0 10px;">Títulos marcados como recebidos antes de 08/10/2026 não têm data de recebimento gravada; para eles é usada a data de vencimento.</p>';
+    if(!t.qtd) return html+'<p style="color:var(--stone-500);font-size:13px;">Nenhum título encontrado com esses filtros.</p></div>';
+    var LIM=100, n=0, linhas="";
+    var stCor={recebido:"var(--green)",pendente:"var(--amber)",atrasado:"var(--red)"};
+    R.grupos.forEach(function(g){
+      if(n>=LIM) return;
+      if(f.agrupar) linhas+='<tr style="background:var(--stone-100);font-weight:700;"><td colspan="7">'+escapeHTML(g.nome)+' <span style="font-weight:400;font-size:12px;color:var(--stone-500);">('+g.itens.length+')</span></td><td class="num">'+formatBRL(g.total)+'</td></tr>';
+      g.itens.forEach(function(r){
+        if(n>=LIM) return; n++;
+        var st=relRecStatus(r), dias=relRecDiasAtraso(r);
+        linhas+='<tr>'+
+          '<td style="white-space:nowrap;">'+formatDateBR(r.vencimento)+'</td>'+
+          '<td style="white-space:nowrap;">'+(r.dataRecebimento?formatDateBR(r.dataRecebimento):"-")+'</td>'+
+          '<td style="font-weight:600;max-width:220px;word-break:break-word;">'+escapeHTML(r.cliente||"-")+'</td>'+
+          '<td>'+escapeHTML(r.orcamento||"-")+'</td>'+
+          '<td>'+escapeHTML(r.nf||r.numeroDocumento||"-")+'</td>'+
+          '<td style="font-size:12px;font-weight:600;color:'+stCor[st]+';">'+REL_REC_ST_LABEL[st]+'</td>'+
+          '<td class="num" style="font-size:12px;'+(dias?'color:var(--red);font-weight:600;':'')+'">'+(dias?dias+" d":"-")+'</td>'+
+          '<td class="num">'+formatBRL(r.valor)+'</td>'+
+        '</tr>';
+      });
+    });
+    html+='<div class="card table-card" style="margin:0;box-shadow:none;padding:0;"><table>'+
+      '<thead><tr><th>Vencimento</th><th>Recebimento</th><th>Cliente</th><th>Orçamento</th><th>NF / Doc</th><th>Status</th><th class="num">Atraso</th><th class="num">Valor</th></tr></thead>'+
+      '<tbody>'+linhas+
+        '<tr style="font-weight:700;border-top:2px solid var(--stone-300);"><td colspan="7">TOTAL ('+t.qtd+' título'+(t.qtd===1?'':'s')+')</td><td class="num">'+formatBRL(t.total)+'</td></tr>'+
+      '</tbody></table></div>'+
+      (t.qtd>LIM?'<p style="font-size:12px;color:var(--stone-500);margin-top:6px;">Mostrando '+LIM+' de '+t.qtd+' títulos na tela — o PDF e o Excel trazem todos.</p>':'')+
+    '</div>';
+    return html;
+  }
+  function relRecBuildPDF(){
+    var jspdf=window.jspdf&&window.jspdf.jsPDF;
+    if(!jspdf){ alert("jsPDF ainda carregando. Aguarde e tente novamente."); return null; }
+    var R=relRecDados(), f=R.f, t=R.tot;
+    if(!t.qtd){ alert("Nenhum título encontrado com esses filtros."); return null; }
+    var doc=new jspdf({orientation:"landscape",unit:"mm",format:"a4"});
+    var W=297,H=210,mx=12,y,modoResumo=false;
+    var cols=[
+      {label:"Vencimento",w:24},{label:"Recebimento",w:24},{label:"Cliente",w:80},{label:"Orçamento",w:28},
+      {label:"NF / Doc",w:30},{label:"Status",w:22},{label:"Atraso",w:22,align:"right"},{label:"Valor (R$)",w:43,align:"right"}
+    ];
+    function fit(txt,w){
+      txt=String(txt==null?"":txt);
+      if(doc.getTextWidth(txt)<=w) return txt;
+      while(txt.length>1&&doc.getTextWidth(txt+"…")>w) txt=txt.slice(0,-1);
+      return txt+"…";
+    }
+    function cabecalhoPagina(primeira){
+      doc.setFillColor(30,41,59); doc.rect(0,0,W,primeira?30:16,"F");
+      doc.setTextColor(255,255,255); doc.setFont("helvetica","bold"); doc.setFontSize(primeira?14:10);
+      doc.text("BJB Caldeiraria Industrial",mx,primeira?11:10);
+      doc.setFont("helvetica","normal"); doc.setFontSize(9);
+      if(primeira){
+        doc.text("Relatório de Contas a Receber",mx,18);
+        doc.setFontSize(7.5);
+        doc.text(doc.splitTextToSize(relRecDescricaoFiltros(f),W-mx*2-45).slice(0,2),mx,24);
+        doc.text("Emitido em "+formatDateBR(todayISO()),W-mx,18,{align:"right"});
+        y=36;
+      } else {
+        doc.text("Relatório de Contas a Receber (continuação)",W-mx,10,{align:"right"});
+        y=22;
+      }
+      if(modoResumo) return;
+      doc.setFillColor(241,245,249); doc.rect(mx,y,W-mx*2,7,"F");
+      doc.setTextColor(71,85,105); doc.setFontSize(7); doc.setFont("helvetica","bold");
+      var cx=mx;
+      cols.forEach(function(c){ doc.text(c.label,cx+(c.align==="right"?c.w-2:2),y+4.8,{align:c.align||"left"}); cx+=c.w; });
+      y+=7;
+    }
+    function garantir(alt){ if(y+alt>H-14){ doc.addPage(); cabecalhoPagina(false); } }
+    cabecalhoPagina(true);
+    var zebra=false;
+    R.grupos.forEach(function(g){
+      if(f.agrupar){
+        garantir(14);
+        doc.setFillColor(254,243,199); doc.rect(mx,y,W-mx*2,6.5,"F");
+        doc.setTextColor(30,41,59); doc.setFont("helvetica","bold"); doc.setFontSize(7.5);
+        doc.text(fit(g.nome+"  ("+g.itens.length+" título"+(g.itens.length===1?"":"s")+")",180),mx+2,y+4.5);
+        doc.text(formatBRL(g.total),W-mx-2,y+4.5,{align:"right"});
+        y+=6.5; zebra=false;
+      }
+      g.itens.forEach(function(r){
+        garantir(6);
+        if(zebra){ doc.setFillColor(248,250,252); doc.rect(mx,y,W-mx*2,5.8,"F"); }
+        zebra=!zebra;
+        var st=relRecStatus(r), dias=relRecDiasAtraso(r);
+        var vals=[formatDateBR(r.vencimento),r.dataRecebimento?formatDateBR(r.dataRecebimento):"-",r.cliente||"-",r.orcamento||"-",r.nf||r.numeroDocumento||"-",REL_REC_ST_LABEL[st],dias?dias+" dias":"-",formatBRL(r.valor)];
+        doc.setFontSize(7);
+        var cx=mx;
+        cols.forEach(function(c,i){
+          if(i===5||(i===6&&dias)){ var cor=st==="recebido"?[22,128,61]:st==="atrasado"?[185,28,28]:[180,83,9]; doc.setTextColor(cor[0],cor[1],cor[2]); doc.setFont("helvetica","bold"); }
+          else { doc.setTextColor(30,41,59); doc.setFont("helvetica","normal"); }
+          doc.text(fit(vals[i],c.w-4),cx+(c.align==="right"?c.w-2:2),y+4,{align:c.align||"left"});
+          cx+=c.w;
+        });
+        y+=5.8;
+      });
+    });
+    modoResumo=true;
+    garantir(34);
+    y+=3;
+    doc.setDrawColor(203,213,225); doc.line(mx,y,W-mx,y); y+=6;
+    var bx=W-mx-95;
+    function linhaTot(lbl,val,cor,neg){
+      doc.setFont("helvetica",neg?"bold":"normal"); doc.setFontSize(neg?9:8);
+      doc.setTextColor(71,85,105); doc.text(lbl,bx,y);
+      doc.setTextColor(cor[0],cor[1],cor[2]); doc.text(val,W-mx-2,y,{align:"right"});
+      y+=5.5;
+    }
+    linhaTot("Quantidade de títulos",String(t.qtd),[30,41,59]);
+    linhaTot("Recebido",formatBRL(t.recebido),[22,128,61]);
+    linhaTot("Em aberto (a vencer + atrasado)",formatBRL(t.aberto),[180,83,9]);
+    if(t.atrasado) linhaTot("   dos quais atrasado",formatBRL(t.atrasado),[185,28,28]);
+    linhaTot("TOTAL GERAL",formatBRL(t.total),[30,41,59],true);
+    if(f.agrupar&&R.grupos.length>1){
+      garantir(16);
+      y+=4;
+      doc.setFont("helvetica","bold"); doc.setFontSize(9); doc.setTextColor(30,41,59);
+      doc.text("Resumo por "+REL_REC_AGRUP[f.agrupar].toLowerCase(),mx,y); y+=3;
+      doc.setFont("helvetica","bold"); doc.setFontSize(7); doc.setTextColor(71,85,105); y+=4.5;
+      doc.text("Qtd",mx+140,y,{align:"right"}); doc.text("Total",mx+180,y,{align:"right"}); doc.text("%",mx+200,y,{align:"right"});
+      R.grupos.forEach(function(g){
+        garantir(6);
+        doc.setFont("helvetica","normal"); doc.setFontSize(7.5); doc.setTextColor(30,41,59);
+        var pct=t.total>0?Math.round(g.total/t.total*1000)/10:0;
+        y+=4.5;
+        doc.text(fit(g.nome,120),mx+2,y);
+        doc.text(String(g.itens.length),mx+140,y,{align:"right"});
+        doc.text(formatBRL(g.total),mx+180,y,{align:"right"});
+        doc.text(String(pct).replace(".",",")+"%",mx+200,y,{align:"right"});
+      });
+    }
+    var np=doc.getNumberOfPages();
+    for(var i=1;i<=np;i++){
+      doc.setPage(i);
+      doc.setFont("helvetica","normal"); doc.setFontSize(7); doc.setTextColor(148,163,184);
+      doc.text("BJB Caldeiraria Industrial — Relatório de Contas a Receber",mx,H-7);
+      doc.text("Página "+i+" de "+np,W-mx,H-7,{align:"right"});
+    }
+    return doc;
+  }
+  function relRecPDF(imprimir){
+    var doc=relRecBuildPDF();
+    if(!doc) return;
+    if(imprimir){
+      doc.autoPrint();
+      var w=window.open(doc.output("bloburl"),"_blank");
+      if(!w) alert("O navegador bloqueou a janela de impressão. Libere pop-ups para este site ou use o botão PDF.");
+    } else {
+      doc.save(relRecNomeArquivo(relRecFiltros(),"pdf"));
+    }
+  }
+  function relRecExcel(){
+    if(typeof XLSX==="undefined"){ alert("Biblioteca de Excel ainda carregando. Tente novamente."); return; }
+    var R=relRecDados(), f=R.f, t=R.tot;
+    if(!t.qtd){ alert("Nenhum título encontrado com esses filtros."); return; }
+    var rows=[
+      ["BJB Caldeiraria Industrial — Relatório de Contas a Receber"],
+      [relRecDescricaoFiltros(f)],
+      ["Emitido em "+formatDateBR(todayISO())],
+      [],
+      ["Vencimento","Data recebimento","Cliente","Orçamento","NF","Nº Documento","E-mail","Status","Dias de atraso","Valor (R$)"]
+    ];
+    var numRows=[];
+    R.grupos.forEach(function(g){
+      if(f.agrupar) rows.push([g.nome]);
+      g.itens.forEach(function(r){
+        var dias=relRecDiasAtraso(r);
+        rows.push([formatDateBR(r.vencimento),r.dataRecebimento?formatDateBR(r.dataRecebimento):"",r.cliente||"",r.orcamento||"",r.nf||"",r.numeroDocumento||"",r.emailContato||"",REL_REC_ST_LABEL[relRecStatus(r)],dias||"",Number(r.valor)||0]);
+        numRows.push(rows.length-1);
+      });
+      if(f.agrupar){ rows.push(["","","","","","","","","Subtotal",g.total]); numRows.push(rows.length-1); rows.push([]); }
+    });
+    rows.push([]);
+    [["Recebido",t.recebido],["Em aberto",t.aberto],["Atrasado",t.atrasado],["TOTAL GERAL",t.total]].forEach(function(x){ rows.push(["","","","","","","","",x[0],x[1]]); numRows.push(rows.length-1); });
+    var ws=XLSX.utils.aoa_to_sheet(rows);
+    ws["!cols"]=[{wch:12},{wch:15},{wch:36},{wch:12},{wch:12},{wch:14},{wch:28},{wch:11},{wch:13},{wch:15}];
+    numRows.forEach(function(r){ var ref=XLSX.utils.encode_cell({r:r,c:9}); if(ws[ref]) ws[ref].z="#,##0.00"; });
+    var wb=XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb,ws,"Contas a Receber");
+    function resumoPor(chaveFn,ordem){
+      var m={}; R.lista.forEach(function(r){ var k=chaveFn(r); if(!m[k]) m[k]={qtd:0,total:0}; m[k].qtd++; m[k].total+=Number(r.valor)||0; });
+      var arr=Object.keys(m).map(function(k){return [k,m[k].qtd,m[k].total,t.total>0?m[k].total/t.total:0];});
+      if(ordem) arr.sort(function(a,b){return ordem.indexOf(a[0])-ordem.indexOf(b[0]);}); else arr.sort(function(a,b){return b[2]-a[2];});
+      return arr;
+    }
+    var res=[["Resumo por cliente"],["Cliente","Qtd","Total (R$)","%"]], fmt=[];
+    resumoPor(function(r){return r.cliente||"(sem cliente)";}).forEach(function(x){ res.push(x); fmt.push(res.length-1); });
+    res.push([]); res.push(["Resumo por faixa de atraso"]); res.push(["Faixa","Qtd","Total (R$)","%"]);
+    resumoPor(relRecFaixa,REL_REC_FAIXAS).forEach(function(x){ res.push(x); fmt.push(res.length-1); });
+    var ws2=XLSX.utils.aoa_to_sheet(res);
+    ws2["!cols"]=[{wch:36},{wch:6},{wch:15},{wch:8}];
+    fmt.forEach(function(r){
+      var c2=XLSX.utils.encode_cell({r:r,c:2}), c3=XLSX.utils.encode_cell({r:r,c:3});
+      if(ws2[c2]) ws2[c2].z="#,##0.00"; if(ws2[c3]) ws2[c3].z="0.0%";
+    });
+    XLSX.utils.book_append_sheet(wb,ws2,"Resumo");
+    XLSX.writeFile(wb,relRecNomeArquivo(f,"xlsx"));
+  }
+
   // ── Relatórios ─────────────────────────────────────────
   function mkMesOps(val,anoAtual){
     var ops='<option value="">Todos os meses</option>';
@@ -5317,6 +5636,7 @@ overflow-x:hidden;}<!DOCTYPE html>
     }
     var totalAnoRes=totalAnoRec-totalAnoDes;
     return renderRelPagamentos()+
+      renderRelRecebimentos()+
       '<div class="card">'+
         mkRelHeader(icon("chart",15)+' Ranking de Clientes','filtro-rel-clientes-mes',mesC,'clientes')+
         (cliList.length?
@@ -7041,6 +7361,11 @@ overflow-x:hidden;}<!DOCTYPE html>
     else if(action==="relpag-excel") relPagExcel();
     else if(action==="relpag-preset"){ relPagPreset(btn.dataset.preset||""); render(); }
     else if(action==="relpag-limpar"){ delete state.filtros.relPag; render(); }
+    else if(action==="relrec-pdf") relRecPDF(false);
+    else if(action==="relrec-print") relRecPDF(true);
+    else if(action==="relrec-excel") relRecExcel();
+    else if(action==="relrec-preset"){ relRecPreset(btn.dataset.preset||""); render(); }
+    else if(action==="relrec-limpar"){ delete state.filtros.relRec; render(); }
     else if(action==="exportar-rel-secao"){ exportarRelSecaoPDF(btn.dataset.secao||"",btn.dataset.mes||""); }
     else if(action==="exportar-dados"||action==="export-dados") exportarDados();
     else if(action==="migrar-maiusculas") migrarDadosParaMaiusculas();
@@ -7412,6 +7737,7 @@ overflow-x:hidden;}<!DOCTYPE html>
     if(t.id==="filtro-rel-orc-empresa-mes"){if(!state.filtros.relatorios)state.filtros.relatorios={};state.filtros.relatorios.mesOrcEmpresa=t.value;render();return;}
     if(t.id==="filtro-rel-orc-responsavel-mes"){if(!state.filtros.relatorios)state.filtros.relatorios={};state.filtros.relatorios.mesOrcResponsavel=t.value;render();return;}
     if(t.id&&t.id.indexOf("relpag-")===0){ var fRP=relPagFiltros(), kRP=t.id.slice(7); if(fRP.hasOwnProperty(kRP)){ fRP[kRP]=t.value; render(); } return; }
+    if(t.id&&t.id.indexOf("relrec-")===0){ var fRR=relRecFiltros(), kRR=t.id.slice(7); if(fRR.hasOwnProperty(kRR)){ fRR[kRR]=t.value; render(); } return; }
     if(t.id==="filtro-rel-comercial-mes"){if(!state.filtros.relatorios)state.filtros.relatorios={};state.filtros.relatorios.mesComercial=t.value;render();return;}
   });
   // Expor funcoes de orcamento ao escopo global
