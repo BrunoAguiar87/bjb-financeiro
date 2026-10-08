@@ -4892,6 +4892,332 @@ overflow-x:hidden;}<!DOCTYPE html>
     '</div>';
   }
 
+  // ── Relatório de Pagamentos (filtros + PDF / Excel / Imprimir) ─────────
+  function relPagFiltros(){
+    if(!state.filtros.relPag){
+      var m=todayISO().slice(0,7);
+      state.filtros.relPag={de:m+"-01",ate:fimDoMes(m),base:"venc",status:"",categoria:"",fornecedor:"",projeto:"",agrupar:""};
+    }
+    return state.filtros.relPag;
+  }
+  var REL_PAG_ST_LABEL={pago:"Pago",pendente:"A vencer",vencido:"Vencido"};
+  var REL_PAG_FILTRO_ST={"":"Todos",pago:"Pagos",pendente:"A vencer",vencido:"Vencidos",aberto:"Em aberto (a vencer + vencidos)"};
+  var REL_PAG_AGRUP={"":"Sem agrupamento",categoria:"Categoria",fornecedor:"Fornecedor",projeto:"Projeto"};
+  function relPagStatus(p){ if(p.status==="pago") return "pago"; return isVencida(p)?"vencido":"pendente"; }
+  function relPagData(p,base){ if(base==="pgto") return p.status==="pago"?(p.dataPagamento||p.vencimento||""):""; return p.vencimento||""; }
+  function relPagProjNome(p){ if(!p.projetoId) return ""; var pj=state.projetos.find(function(x){return x.id===p.projetoId;}); return pj?projLabel(pj):""; }
+  function relPagAddDias(iso,n){ var d=new Date(iso+"T12:00:00"); d.setDate(d.getDate()+n); return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0"); }
+  function relPagPreset(preset){
+    var f=relPagFiltros(), hoje=todayISO(), m=hoje.slice(0,7);
+    if(preset==="mes-atual"){ f.base="venc"; f.de=m+"-01"; f.ate=fimDoMes(m); f.status=""; }
+    else if(preset==="mes-anterior"){ var ma=mesAnterior(m); f.base="venc"; f.de=ma+"-01"; f.ate=fimDoMes(ma); f.status=""; }
+    else if(preset==="pagos-mes"){ f.base="pgto"; f.de=m+"-01"; f.ate=fimDoMes(m); f.status="pago"; }
+    else if(preset==="prox15"){ f.base="venc"; f.de=hoje; f.ate=relPagAddDias(hoje,15); f.status="pendente"; }
+    else if(preset==="vencidas"){ f.base="venc"; f.de=""; f.ate=hoje; f.status="vencido"; }
+  }
+  function relPagDados(){
+    var f=relPagFiltros();
+    var lista=state.payables.filter(function(p){
+      var d=relPagData(p,f.base);
+      if(!d) return false;
+      if(f.de&&d<f.de) return false;
+      if(f.ate&&d>f.ate) return false;
+      var st=relPagStatus(p);
+      if(f.status==="aberto"){ if(st==="pago") return false; }
+      else if(f.status&&st!==f.status) return false;
+      if(f.categoria&&p.categoria!==f.categoria) return false;
+      if(f.fornecedor&&(p.fornecedor||"")!==f.fornecedor) return false;
+      if(f.projeto==="_sem"){ if(p.projetoId) return false; }
+      else if(f.projeto&&p.projetoId!==f.projeto) return false;
+      return true;
+    });
+    lista.sort(function(a,b){
+      var da=relPagData(a,f.base),db=relPagData(b,f.base);
+      if(da!==db) return da<db?-1:1;
+      return (a.fornecedor||"").localeCompare(b.fornecedor||"");
+    });
+    var grupos=[];
+    if(f.agrupar){
+      var mapa={};
+      lista.forEach(function(p){
+        var k=f.agrupar==="categoria"?(p.categoria||"(sem categoria)"):f.agrupar==="fornecedor"?(p.fornecedor||"(sem fornecedor)"):(relPagProjNome(p)||"(sem projeto)");
+        if(!mapa[k]){ mapa[k]={nome:k,itens:[],total:0}; grupos.push(mapa[k]); }
+        mapa[k].itens.push(p); mapa[k].total+=Number(p.valor)||0;
+      });
+      grupos.sort(function(a,b){return b.total-a.total;});
+    } else {
+      grupos=[{nome:"",itens:lista,total:0}];
+    }
+    var tot={qtd:lista.length,total:0,pago:0,aberto:0,vencido:0};
+    lista.forEach(function(p){
+      var v=Number(p.valor)||0, st=relPagStatus(p);
+      tot.total+=v;
+      if(st==="pago") tot.pago+=v; else { tot.aberto+=v; if(st==="vencido") tot.vencido+=v; }
+    });
+    if(!f.agrupar) grupos[0].total=tot.total;
+    return {f:f,lista:lista,grupos:grupos,tot:tot};
+  }
+  function relPagDescricaoFiltros(f){
+    var partes=[(f.base==="pgto"?"Data de pagamento":"Vencimento")+": "+(f.de?formatDateBR(f.de):"desde o início")+" até "+(f.ate?formatDateBR(f.ate):"sem limite")];
+    partes.push("Status: "+(REL_PAG_FILTRO_ST[f.status||""]||"Todos"));
+    if(f.categoria) partes.push("Categoria: "+f.categoria);
+    if(f.fornecedor) partes.push("Fornecedor: "+f.fornecedor);
+    if(f.projeto){
+      var pj=f.projeto==="_sem"?null:state.projetos.find(function(x){return x.id===f.projeto;});
+      partes.push("Projeto: "+(f.projeto==="_sem"?"sem projeto":(pj?projLabel(pj):"-")));
+    }
+    if(f.agrupar) partes.push("Agrupado por "+REL_PAG_AGRUP[f.agrupar].toLowerCase());
+    return partes.join("  |  ");
+  }
+  function relPagNomeArquivo(f,ext){
+    return "Pagamentos_BJB_"+(f.de||"inicio")+"_a_"+(f.ate||"hoje")+"."+ext;
+  }
+  function renderRelPagamentos(){
+    var R=relPagDados(), f=R.f, t=R.tot;
+    var forns={}; state.payables.forEach(function(p){ if(p.fornecedor) forns[p.fornecedor]=1; });
+    var fornList=Object.keys(forns).sort(function(a,b){return a.localeCompare(b);});
+    var projList=state.projetos.slice().sort(function(a,b){return projLabel(a).localeCompare(projLabel(b));});
+    var sel='border:1px solid var(--stone-300);border-radius:6px;padding:5px 8px;font-size:12px;width:100%;box-sizing:border-box;';
+    function opt(v,l,cur){ return '<option value="'+escapeHTML(v)+'"'+(cur===v?' selected':'')+'>'+escapeHTML(l)+'</option>'; }
+    function campo(txt,ctrl){ return '<label style="display:flex;flex-direction:column;gap:3px;font-size:11px;color:var(--stone-500);font-weight:600;">'+txt+ctrl+'</label>'; }
+    var presets=[["mes-atual","Mês atual"],["mes-anterior","Mês anterior"],["pagos-mes","Pagos no mês"],["prox15","Próximos 15 dias"],["vencidas","Vencidas"]];
+    var btnS='font-size:12px;padding:5px 10px;';
+    var html='<div class="card" id="rel-pagamentos">'+
+      '<div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:10px;">'+
+        '<p class="card-title" style="margin:0;">'+icon("download",15)+' Relatório de Pagamentos</p>'+
+        '<div style="display:flex;gap:6px;flex-wrap:wrap;">'+
+          '<button class="btn-secondary" style="'+btnS+'" data-action="relpag-print" title="Abre o PDF pronto para imprimir">Imprimir</button>'+
+          '<button class="btn-secondary" style="'+btnS+'" data-action="relpag-excel">'+icon("download",13)+' Excel</button>'+
+          '<button class="btn-primary" style="'+btnS+'" data-action="relpag-pdf">'+icon("download",13)+' PDF</button>'+
+        '</div>'+
+      '</div>'+
+      '<div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px;align-items:center;">'+
+        '<span style="font-size:11px;color:var(--stone-500);font-weight:600;">Atalhos:</span>'+
+        presets.map(function(p){ return '<button class="btn-secondary" style="font-size:11px;padding:3px 9px;border-radius:999px;" data-action="relpag-preset" data-preset="'+p[0]+'">'+p[1]+'</button>'; }).join("")+
+        '<button class="filter-clear" style="font-size:11px;" data-action="relpag-limpar">Limpar filtros</button>'+
+      '</div>'+
+      '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px;margin-bottom:12px;">'+
+        campo("Filtrar data por",'<select id="relpag-base" style="'+sel+'">'+opt("venc","Vencimento",f.base)+opt("pgto","Data de pagamento",f.base)+'</select>')+
+        campo("De",'<input type="date" id="relpag-de" style="'+sel+'" value="'+(f.de||"")+'"/>')+
+        campo("Até",'<input type="date" id="relpag-ate" style="'+sel+'" value="'+(f.ate||"")+'"/>')+
+        campo("Status",'<select id="relpag-status" style="'+sel+'">'+["","pago","pendente","vencido","aberto"].map(function(s){return opt(s,REL_PAG_FILTRO_ST[s],f.status||"");}).join("")+'</select>')+
+        campo("Categoria",'<select id="relpag-categoria" style="'+sel+'">'+opt("","Todas",f.categoria||"")+CATEGORIAS.map(function(c){return opt(c,c,f.categoria||"");}).join("")+'</select>')+
+        campo("Fornecedor",'<select id="relpag-fornecedor" style="'+sel+'">'+opt("","Todos",f.fornecedor||"")+fornList.map(function(n){return opt(n,n,f.fornecedor||"");}).join("")+'</select>')+
+        campo("Projeto",'<select id="relpag-projeto" style="'+sel+'">'+opt("","Todos",f.projeto||"")+opt("_sem","(sem projeto)",f.projeto||"")+projList.map(function(pj){return opt(pj.id,projLabel(pj),f.projeto||"");}).join("")+'</select>')+
+        campo("Agrupar por",'<select id="relpag-agrupar" style="'+sel+'">'+["","categoria","fornecedor","projeto"].map(function(a){return opt(a,REL_PAG_AGRUP[a],f.agrupar||"");}).join("")+'</select>')+
+      '</div>';
+    function box(lbl,val,cor){ return '<div style="background:var(--stone-50);border:1px solid var(--stone-200);border-radius:8px;padding:8px 12px;"><div style="font-size:11px;color:var(--stone-500);font-weight:600;">'+lbl+'</div><div style="font-size:16px;font-weight:700;'+(cor?'color:'+cor+';':'')+'">'+val+'</div></div>'; }
+    html+='<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:8px;margin-bottom:12px;">'+
+      box("Títulos",t.qtd)+box("Total",formatBRL(t.total))+box("Pago",formatBRL(t.pago),"var(--green)")+
+      box("Em aberto",formatBRL(t.aberto)+(t.vencido?'<span style="font-size:11px;font-weight:600;color:var(--red);display:block;">'+formatBRL(t.vencido)+' vencido</span>':''),"var(--amber)")+
+    '</div>';
+    if(!t.qtd){
+      return html+'<p style="color:var(--stone-500);font-size:13px;">Nenhum pagamento encontrado com esses filtros.</p></div>';
+    }
+    var LIM=100, n=0, linhas="";
+    var stCor={pago:"var(--green)",pendente:"var(--amber)",vencido:"var(--red)"};
+    R.grupos.forEach(function(g){
+      if(n>=LIM) return;
+      if(f.agrupar) linhas+='<tr style="background:var(--stone-100);font-weight:700;"><td colspan="7">'+escapeHTML(g.nome)+' <span style="font-weight:400;font-size:12px;color:var(--stone-500);">('+g.itens.length+')</span></td><td class="num">'+formatBRL(g.total)+'</td></tr>';
+      g.itens.forEach(function(p){
+        if(n>=LIM) return; n++;
+        var st=relPagStatus(p);
+        linhas+='<tr>'+
+          '<td style="white-space:nowrap;">'+formatDateBR(p.vencimento)+'</td>'+
+          '<td style="white-space:nowrap;">'+(p.dataPagamento?formatDateBR(p.dataPagamento):"-")+'</td>'+
+          '<td style="font-weight:600;max-width:180px;word-break:break-word;">'+escapeHTML(p.fornecedor||"-")+'</td>'+
+          '<td style="max-width:220px;word-break:break-word;">'+escapeHTML(p.descricao||"")+'</td>'+
+          '<td>'+escapeHTML(p.numeroDocumento||"-")+'</td>'+
+          '<td style="font-size:12px;">'+escapeHTML(p.categoria||"-")+'</td>'+
+          '<td style="font-size:12px;font-weight:600;color:'+stCor[st]+';">'+REL_PAG_ST_LABEL[st]+'</td>'+
+          '<td class="num">'+formatBRL(p.valor)+'</td>'+
+        '</tr>';
+      });
+    });
+    html+='<div class="card table-card" style="margin:0;box-shadow:none;padding:0;"><table>'+
+      '<thead><tr><th>Vencimento</th><th>Pagamento</th><th>Fornecedor</th><th>Descrição</th><th>Nº Doc</th><th>Categoria</th><th>Status</th><th class="num">Valor</th></tr></thead>'+
+      '<tbody>'+linhas+
+        '<tr style="font-weight:700;border-top:2px solid var(--stone-300);"><td colspan="7">TOTAL ('+t.qtd+' título'+(t.qtd===1?'':'s')+')</td><td class="num">'+formatBRL(t.total)+'</td></tr>'+
+      '</tbody></table></div>'+
+      (t.qtd>LIM?'<p style="font-size:12px;color:var(--stone-500);margin-top:6px;">Mostrando '+LIM+' de '+t.qtd+' títulos na tela — o PDF e o Excel trazem todos.</p>':'')+
+    '</div>';
+    return html;
+  }
+  function relPagBuildPDF(){
+    var jspdf=window.jspdf&&window.jspdf.jsPDF;
+    if(!jspdf){ alert("jsPDF ainda carregando. Aguarde e tente novamente."); return null; }
+    var R=relPagDados(), f=R.f, t=R.tot;
+    if(!t.qtd){ alert("Nenhum pagamento encontrado com esses filtros."); return null; }
+    var doc=new jspdf({orientation:"landscape",unit:"mm",format:"a4"});
+    var W=297,H=210,mx=12,y,modoResumo=false;
+    var cols=[
+      {label:"Vencimento",w:22},{label:"Pagamento",w:22},{label:"Fornecedor",w:48},{label:"Descrição",w:55},
+      {label:"Nº Doc",w:22},{label:"Categoria",w:32},{label:"Projeto",w:28},{label:"Status",w:16},{label:"Valor (R$)",w:28,align:"right"}
+    ];
+    function fit(txt,w){
+      txt=String(txt==null?"":txt);
+      if(doc.getTextWidth(txt)<=w) return txt;
+      while(txt.length>1&&doc.getTextWidth(txt+"…")>w) txt=txt.slice(0,-1);
+      return txt+"…";
+    }
+    function cabecalhoPagina(primeira){
+      doc.setFillColor(30,41,59); doc.rect(0,0,W,primeira?30:16,"F");
+      doc.setTextColor(255,255,255); doc.setFont("helvetica","bold"); doc.setFontSize(primeira?14:10);
+      doc.text("BJB Caldeiraria Industrial",mx,primeira?11:10);
+      doc.setFont("helvetica","normal"); doc.setFontSize(9);
+      if(primeira){
+        doc.text("Relatório de Pagamentos",mx,18);
+        doc.setFontSize(7.5);
+        var linhasF=doc.splitTextToSize(relPagDescricaoFiltros(f),W-mx*2-45);
+        doc.text(linhasF.slice(0,2),mx,24);
+        doc.text("Emitido em "+formatDateBR(todayISO()),W-mx,18,{align:"right"});
+        y=36;
+      } else {
+        doc.text("Relatório de Pagamentos (continuação)",W-mx,10,{align:"right"});
+        y=22;
+      }
+      if(modoResumo) return;
+      doc.setFillColor(241,245,249); doc.rect(mx,y,W-mx*2,7,"F");
+      doc.setTextColor(71,85,105); doc.setFontSize(7); doc.setFont("helvetica","bold");
+      var cx=mx;
+      cols.forEach(function(c){ doc.text(c.label,cx+(c.align==="right"?c.w-2:2),y+4.8,{align:c.align||"left"}); cx+=c.w; });
+      y+=7;
+    }
+    function garantir(alt){ if(y+alt>H-14){ doc.addPage(); cabecalhoPagina(false); } }
+    cabecalhoPagina(true);
+    var zebra=false;
+    R.grupos.forEach(function(g){
+      if(f.agrupar){
+        garantir(14);
+        doc.setFillColor(254,243,199); doc.rect(mx,y,W-mx*2,6.5,"F");
+        doc.setTextColor(30,41,59); doc.setFont("helvetica","bold"); doc.setFontSize(7.5);
+        doc.text(fit(g.nome+"  ("+g.itens.length+" título"+(g.itens.length===1?"":"s")+")",180),mx+2,y+4.5);
+        doc.text(formatBRL(g.total),W-mx-2,y+4.5,{align:"right"});
+        y+=6.5; zebra=false;
+      }
+      g.itens.forEach(function(p){
+        garantir(6);
+        if(zebra){ doc.setFillColor(248,250,252); doc.rect(mx,y,W-mx*2,5.8,"F"); }
+        zebra=!zebra;
+        var st=relPagStatus(p);
+        var vals=[formatDateBR(p.vencimento),p.dataPagamento?formatDateBR(p.dataPagamento):"-",p.fornecedor||"-",p.descricao||"",p.numeroDocumento||"-",p.categoria||"-",relPagProjNome(p)||"-",REL_PAG_ST_LABEL[st],formatBRL(p.valor)];
+        doc.setFontSize(7); doc.setFont("helvetica","normal");
+        var cx=mx;
+        cols.forEach(function(c,i){
+          if(i===7){ var cor=st==="pago"?[22,128,61]:st==="vencido"?[185,28,28]:[180,83,9]; doc.setTextColor(cor[0],cor[1],cor[2]); doc.setFont("helvetica","bold"); }
+          else { doc.setTextColor(30,41,59); doc.setFont("helvetica","normal"); }
+          var txt=fit(vals[i],c.w-4);
+          doc.text(txt,cx+(c.align==="right"?c.w-2:2),y+4,{align:c.align||"left"});
+          cx+=c.w;
+        });
+        y+=5.8;
+      });
+    });
+    // Totais
+    modoResumo=true;
+    garantir(34);
+    y+=3;
+    doc.setDrawColor(203,213,225); doc.line(mx,y,W-mx,y); y+=6;
+    var bx=W-mx-95;
+    function linhaTot(lbl,val,cor,neg){
+      doc.setFont("helvetica",neg?"bold":"normal"); doc.setFontSize(neg?9:8);
+      doc.setTextColor(71,85,105); doc.text(lbl,bx,y);
+      doc.setTextColor(cor[0],cor[1],cor[2]); doc.text(val,W-mx-2,y,{align:"right"});
+      y+=5.5;
+    }
+    linhaTot("Quantidade de títulos",String(t.qtd),[30,41,59]);
+    linhaTot("Pago",formatBRL(t.pago),[22,128,61]);
+    linhaTot("Em aberto (a vencer + vencido)",formatBRL(t.aberto),[180,83,9]);
+    if(t.vencido) linhaTot("   dos quais vencido",formatBRL(t.vencido),[185,28,28]);
+    linhaTot("TOTAL GERAL",formatBRL(t.total),[30,41,59],true);
+    // Resumo por grupo
+    if(f.agrupar&&R.grupos.length>1){
+      garantir(16);
+      y+=4;
+      doc.setFont("helvetica","bold"); doc.setFontSize(9); doc.setTextColor(30,41,59);
+      doc.text("Resumo por "+REL_PAG_AGRUP[f.agrupar].toLowerCase(),mx,y); y+=3;
+      doc.setFont("helvetica","bold"); doc.setFontSize(7); doc.setTextColor(71,85,105); y+=4.5;
+      doc.text("Qtd",mx+140,y,{align:"right"}); doc.text("Total",mx+180,y,{align:"right"}); doc.text("%",mx+200,y,{align:"right"});
+      R.grupos.forEach(function(g){
+        garantir(6);
+        doc.setFont("helvetica","normal"); doc.setFontSize(7.5); doc.setTextColor(30,41,59);
+        var pct=t.total>0?Math.round(g.total/t.total*1000)/10:0;
+        y+=4.5;
+        doc.text(fit(g.nome,120),mx+2,y);
+        doc.text(String(g.itens.length),mx+140,y,{align:"right"});
+        doc.text(formatBRL(g.total),mx+180,y,{align:"right"});
+        doc.text(String(pct).replace(".",",")+"%",mx+200,y,{align:"right"});
+      });
+    }
+    // Rodapé com paginação
+    var np=doc.getNumberOfPages();
+    for(var i=1;i<=np;i++){
+      doc.setPage(i);
+      doc.setFont("helvetica","normal"); doc.setFontSize(7); doc.setTextColor(148,163,184);
+      doc.text("BJB Caldeiraria Industrial — Relatório de Pagamentos",mx,H-7);
+      doc.text("Página "+i+" de "+np,W-mx,H-7,{align:"right"});
+    }
+    return doc;
+  }
+  function relPagPDF(imprimir){
+    var doc=relPagBuildPDF();
+    if(!doc) return;
+    if(imprimir){
+      doc.autoPrint();
+      var url=doc.output("bloburl");
+      var w=window.open(url,"_blank");
+      if(!w){ alert("O navegador bloqueou a janela de impressão. Libere pop-ups para este site ou use o botão PDF."); }
+    } else {
+      doc.save(relPagNomeArquivo(relPagFiltros(),"pdf"));
+    }
+  }
+  function relPagExcel(){
+    if(typeof XLSX==="undefined"){ alert("Biblioteca de Excel ainda carregando. Tente novamente."); return; }
+    var R=relPagDados(), f=R.f, t=R.tot;
+    if(!t.qtd){ alert("Nenhum pagamento encontrado com esses filtros."); return; }
+    var rows=[
+      ["BJB Caldeiraria Industrial — Relatório de Pagamentos"],
+      [relPagDescricaoFiltros(f)],
+      ["Emitido em "+formatDateBR(todayISO())],
+      [],
+      ["Vencimento","Data pagamento","Fornecedor","Descrição","Nº Documento","Categoria","Tipo","Projeto","Status","Valor (R$)"]
+    ];
+    var numRows=[];
+    R.grupos.forEach(function(g){
+      if(f.agrupar) rows.push([g.nome]);
+      g.itens.forEach(function(p){
+        rows.push([formatDateBR(p.vencimento),p.dataPagamento?formatDateBR(p.dataPagamento):"",p.fornecedor||"",p.descricao||"",p.numeroDocumento||"",p.categoria||"",p.tipoDespesa||"",relPagProjNome(p),REL_PAG_ST_LABEL[relPagStatus(p)],Number(p.valor)||0]);
+        numRows.push(rows.length-1);
+      });
+      if(f.agrupar){ rows.push(["","","","","","","","","Subtotal",g.total]); numRows.push(rows.length-1); rows.push([]); }
+    });
+    rows.push([]);
+    [["Pago",t.pago],["Em aberto",t.aberto],["Vencido",t.vencido],["TOTAL GERAL",t.total]].forEach(function(r){ rows.push(["","","","","","","","",r[0],r[1]]); numRows.push(rows.length-1); });
+    var ws=XLSX.utils.aoa_to_sheet(rows);
+    ws["!cols"]=[{wch:12},{wch:15},{wch:32},{wch:42},{wch:15},{wch:26},{wch:14},{wch:26},{wch:12},{wch:15}];
+    numRows.forEach(function(r){ var ref=XLSX.utils.encode_cell({r:r,c:9}); if(ws[ref]) ws[ref].z="#,##0.00"; });
+    var wb=XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb,ws,"Pagamentos");
+    // Aba de resumo (por categoria e por fornecedor)
+    function resumoPor(chaveFn){
+      var m={}; R.lista.forEach(function(p){ var k=chaveFn(p); if(!m[k]) m[k]={qtd:0,total:0}; m[k].qtd++; m[k].total+=Number(p.valor)||0; });
+      return Object.keys(m).map(function(k){return [k,m[k].qtd,m[k].total,t.total>0?m[k].total/t.total:0];}).sort(function(a,b){return b[2]-a[2];});
+    }
+    var res=[["Resumo por categoria"],["Categoria","Qtd","Total (R$)","%"]];
+    var fmt=[];
+    resumoPor(function(p){return p.categoria||"(sem categoria)";}).forEach(function(r){ res.push(r); fmt.push(res.length-1); });
+    res.push([]); res.push(["Resumo por fornecedor"]); res.push(["Fornecedor","Qtd","Total (R$)","%"]);
+    resumoPor(function(p){return p.fornecedor||"(sem fornecedor)";}).forEach(function(r){ res.push(r); fmt.push(res.length-1); });
+    var ws2=XLSX.utils.aoa_to_sheet(res);
+    ws2["!cols"]=[{wch:36},{wch:6},{wch:15},{wch:8}];
+    fmt.forEach(function(r){
+      var c2=XLSX.utils.encode_cell({r:r,c:2}), c3=XLSX.utils.encode_cell({r:r,c:3});
+      if(ws2[c2]) ws2[c2].z="#,##0.00"; if(ws2[c3]) ws2[c3].z="0.0%";
+    });
+    XLSX.utils.book_append_sheet(wb,ws2,"Resumo");
+    XLSX.writeFile(wb,relPagNomeArquivo(f,"xlsx"));
+  }
+
   // ── Relatórios ─────────────────────────────────────────
   function mkMesOps(val,anoAtual){
     var ops='<option value="">Todos os meses</option>';
@@ -4990,7 +5316,8 @@ overflow-x:hidden;}<!DOCTYPE html>
       }
     }
     var totalAnoRes=totalAnoRec-totalAnoDes;
-    return '<div class="card">'+
+    return renderRelPagamentos()+
+      '<div class="card">'+
         mkRelHeader(icon("chart",15)+' Ranking de Clientes','filtro-rel-clientes-mes',mesC,'clientes')+
         (cliList.length?
           '<div class="card table-card" style="margin:0;box-shadow:none;padding:0;">'+
@@ -6709,6 +7036,11 @@ overflow-x:hidden;}<!DOCTYPE html>
     else if(action==="exportar-pdf-mensal") exportarRelatorioMensal();
     else if(action==="exportar-dre-pdf"){ var mesDRE=btn.dataset.mes; exportarDREPDF(mesDRE); }
     else if(action==="exportar-pdf-relorc") exportarRelatorioOrcPDF();
+    else if(action==="relpag-pdf") relPagPDF(false);
+    else if(action==="relpag-print") relPagPDF(true);
+    else if(action==="relpag-excel") relPagExcel();
+    else if(action==="relpag-preset"){ relPagPreset(btn.dataset.preset||""); render(); }
+    else if(action==="relpag-limpar"){ delete state.filtros.relPag; render(); }
     else if(action==="exportar-rel-secao"){ exportarRelSecaoPDF(btn.dataset.secao||"",btn.dataset.mes||""); }
     else if(action==="exportar-dados"||action==="export-dados") exportarDados();
     else if(action==="migrar-maiusculas") migrarDadosParaMaiusculas();
@@ -7079,6 +7411,7 @@ overflow-x:hidden;}<!DOCTYPE html>
     if(t.id==="filtro-rel-resultado-mes"){if(!state.filtros.relatorios)state.filtros.relatorios={};state.filtros.relatorios.mesResultado=t.value;render();return;}
     if(t.id==="filtro-rel-orc-empresa-mes"){if(!state.filtros.relatorios)state.filtros.relatorios={};state.filtros.relatorios.mesOrcEmpresa=t.value;render();return;}
     if(t.id==="filtro-rel-orc-responsavel-mes"){if(!state.filtros.relatorios)state.filtros.relatorios={};state.filtros.relatorios.mesOrcResponsavel=t.value;render();return;}
+    if(t.id&&t.id.indexOf("relpag-")===0){ var fRP=relPagFiltros(), kRP=t.id.slice(7); if(fRP.hasOwnProperty(kRP)){ fRP[kRP]=t.value; render(); } return; }
     if(t.id==="filtro-rel-comercial-mes"){if(!state.filtros.relatorios)state.filtros.relatorios={};state.filtros.relatorios.mesComercial=t.value;render();return;}
   });
   // Expor funcoes de orcamento ao escopo global
