@@ -1446,7 +1446,7 @@ overflow-x:hidden;}<!DOCTYPE html>
       if(r.id!==id) return r;
       var novo=r.status==="recebido"?"pendente":"recebido";
       state.saldoAtual=Math.round((state.saldoAtual+(novo==="recebido"?r.valor:-r.valor))*100)/100;
-      recUpdated=Object.assign({},r,{status:novo,dataRecebimento:novo==="recebido"?todayISO():""});
+      recUpdated=Object.assign({},r,{status:novo,dataRecebimento:novo==="recebido"?(r.dataRecebimento||todayISO()):""});
       return recUpdated;
     });
     if(recUpdated){
@@ -2167,6 +2167,8 @@ overflow-x:hidden;}<!DOCTYPE html>
     item.numeroDocumento=document.getElementById("er-numero-doc").value.trim();
     item.valor=parseFloat(document.getElementById("er-valor").value)||item.valor;
     item.vencimento=document.getElementById("er-vencimento").value||item.vencimento;
+    var erDataReceb=document.getElementById("er-data-receb");
+    if(erDataReceb) item.dataRecebimento=erDataReceb.value||"";
     item.observacao=document.getElementById("er-observacao").value.trim();
     state.modal=null;
     saveState();render();
@@ -3023,9 +3025,9 @@ overflow-x:hidden;}<!DOCTYPE html>
     if(typeof XLSX==="undefined"){alert("Biblioteca de Excel ainda carregando. Tente novamente.");return;}
     var wb=XLSX.utils.book_new();
     // Aba Contas a Receber
-    var recRows=[["Cliente","Orçamento","NF","Nº Documento","Valor","Vencimento","Status","E-mail"]];
+    var recRows=[["Cliente","Orçamento","NF","Nº Documento","Valor","Vencimento","Data Pagamento","Status","E-mail"]];
     state.receivables.forEach(function(r){
-      recRows.push([r.cliente,r.orcamento||"",r.nf||"",r.numeroDocumento||"",r.valor,r.vencimento,r.status,r.emailContato||""]);
+      recRows.push([r.cliente,r.orcamento||"",r.nf||"",r.numeroDocumento||"",r.valor,r.vencimento,r.dataRecebimento||"",r.status,r.emailContato||""]);
     });
     XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet(recRows),"Contas a Receber");
     // Aba Contas a Pagar
@@ -6196,7 +6198,7 @@ overflow-x:hidden;}<!DOCTYPE html>
     var sorted=filteredReceivables().slice().sort(function(a,b){return (a.vencimento||'').localeCompare(b.vencimento||'')*dir;});
     var totalFilt=sorted.reduce(function(s,r){return s+(parseFloat(r.valor)||0);},0);
     var totalPend=sorted.filter(function(r){return r.status==="pendente";}).reduce(function(s,r){return s+(parseFloat(r.valor)||0);},0);
-    var rows=sorted.length===0?'<tr><td colspan="8" class="empty">Nenhuma conta encontrada.</td></tr>':
+    var rows=sorted.length===0?'<tr><td colspan="9" class="empty">Nenhuma conta encontrada.</td></tr>':
       sorted.map(function(r){
         var vencida=isVencida(r);
         return '<tr class="'+(vencida?"row-overdue":"")+'">' +
@@ -6205,6 +6207,7 @@ overflow-x:hidden;}<!DOCTYPE html>
           '<td class="hide-sm">'+escapeHTML(r.nf||"-")+'</td>' +
           '<td class="hide-sm">'+escapeHTML(r.numeroDocumento||"-")+'</td>' +
           '<td class="'+(vencida?"text-danger":"")+'">'+formatDateBR(r.vencimento)+(vencida?' <span class="sub">('+diasAtraso(r.vencimento)+'d atraso)</span>':'')+'</td>' +
+          '<td><input type="date" class="inline-edit-date" data-action="edit-data-receb-receber" data-id="'+r.id+'" value="'+(r.dataRecebimento||"")+'" title="Data em que foi pago"/></td>'+
           '<td class="num">'+formatBRL(r.valor)+'</td>' +
           '<td class="center"><button class="status-btn '+(r.status==="recebido"?"status-ok":"status-pending")+'" data-action="toggle-receivable" data-id="'+r.id+'">'+(r.status==="recebido"?"Recebido":"A receber")+'</button></td>' +
           '<td class="right"><div class="row-actions">' +
@@ -6217,7 +6220,7 @@ overflow-x:hidden;}<!DOCTYPE html>
         '</tr>';
       }).join("");
     return '<div class="card table-card">'+
-      '<table><thead><tr><th>Cliente</th><th class="hide-sm">Orçamento</th><th class="hide-sm">NF</th><th class="hide-sm">Nº Doc</th><th>Vencimento</th><th class="num">Valor</th><th class="center">Status</th><th></th></tr></thead>'+
+      '<table><thead><tr><th>Cliente</th><th class="hide-sm">Orçamento</th><th class="hide-sm">NF</th><th class="hide-sm">Nº Doc</th><th>Vencimento</th><th>Data Pagto</th><th class="num">Valor</th><th class="center">Status</th><th></th></tr></thead>'+
       '<tbody>'+rows+'</tbody></table>'+
       '<div class="table-footer">'+
         '<span class="table-footer-left">'+(sorted.length!==state.receivables.length?sorted.length+" de "+state.receivables.length+" lançamentos":sorted.length+" lançamento(s)")+'</span>'+
@@ -6235,7 +6238,7 @@ overflow-x:hidden;}<!DOCTYPE html>
     var copia=JSON.parse(JSON.stringify(Object.assign({},r,{
       id:uid(),
       status:"pendente",
-      dataPagamento:""
+      dataRecebimento:""
     })));
     state.receivables.push(copia);
     saveState();render();
@@ -6851,6 +6854,9 @@ overflow-x:hidden;}<!DOCTYPE html>
         '<div><label style="font-size:12px;color:#52525b">Nº Documento</label><input id="er-numero-doc" value="'+escapeHTML(r.numeroDocumento||'')+'"/></div>'+
         '<div><label style="font-size:12px;color:#52525b">Valor (R$)</label><input id="er-valor" type="number" value="'+r.valor+'"/></div>'+
         '<div><label style="font-size:12px;color:#52525b">Vencimento</label><input id="er-vencimento" type="date" value="'+escapeHTML(r.vencimento||'')+'"/></div>'+
+      '</div>'+
+      '<div class="form-grid-4" style="margin-bottom:12px">'+
+        '<div><label style="font-size:12px;color:#52525b">Data do pagamento</label><input id="er-data-receb" type="date" value="'+escapeHTML(r.dataRecebimento||'')+'"/></div>'+
       '</div>'+
       '<div class="form-row" style="margin-bottom:12px;">'+
         '<div style="flex:1;"><label style="font-size:12px;color:#52525b;display:block;margin-bottom:4px;">Observação</label>'+
@@ -7707,6 +7713,11 @@ overflow-x:hidden;}<!DOCTYPE html>
     if(t.classList&&t.classList.contains("inline-edit-date")&&t.dataset.action==="edit-data-pagto-pagar"){
       var pDataPagto=state.payables.find(function(x){return x.id===t.dataset.id;});
       if(pDataPagto){ pDataPagto.dataPagamento=t.value||""; saveState(); }
+      return;
+    }
+    if(t.classList&&t.classList.contains("inline-edit-date")&&t.dataset.action==="edit-data-receb-receber"){
+      var rDataReceb=state.receivables.find(function(x){return x.id===t.dataset.id;});
+      if(rDataReceb){ rDataReceb.dataRecebimento=t.value||""; saveState(); }
       return;
     }
     if(t.id==="filtro-pagar-busca"){state.filtros.pagar.busca=t.value;render();return;}
