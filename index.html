@@ -1427,18 +1427,33 @@ overflow-x:hidden;}<!DOCTYPE html>
   }
   function sincronizarStatusFinanceiro(rec, novoStatus){
     // novoStatus: "pago" | "aguardando_pagamento"
-    if(rec.projetoId){
-      var pjSync=state.projetos.find(function(p){return p.id===rec.projetoId;});
-      if(pjSync){
-        pjSync.statusFinanceiro=novoStatus;
-        if(novoStatus==="pago") pjSync.status="pago";
-        else if(pjSync.status==="pago") pjSync.status="concluido";
-      }
+    // Localiza o orçamento: pelo vínculo interno (orcamentoRef) ou, se não houver, pelo nº do orçamento
+    var orcSync=null;
+    if(rec.orcamentoRef) orcSync=state.orcamentos.find(function(o){return o.id===rec.orcamentoRef;})||null;
+    if(!orcSync&&rec.orcamento){
+      var numRec=String(rec.orcamento).trim().toUpperCase();
+      orcSync=state.orcamentos.find(function(o){return String(o.numero||o.id).trim().toUpperCase()===numRec;})||null;
     }
-    if(rec.orcamentoRef){
-      var orcSync=state.orcamentos.find(function(o){return o.id===rec.orcamentoRef;});
-      if(orcSync) orcSync.statusFinanceiro=novoStatus;
+    var pjSync=null;
+    if(rec.projetoId) pjSync=state.projetos.find(function(p){return p.id===rec.projetoId;})||null;
+    if(!pjSync&&orcSync) pjSync=state.projetos.find(function(p){return p.orcamentoRef===orcSync.id;})||null;
+    // Só marca como Pago quando TODAS as parcelas desse orçamento/projeto estiverem recebidas
+    if(novoStatus==="pago"){
+      var numOrc=orcSync?String(orcSync.numero||orcSync.id).trim().toUpperCase():"";
+      var parcelas=state.receivables.filter(function(r){
+        if(pjSync&&r.projetoId===pjSync.id) return true;
+        if(orcSync&&r.orcamentoRef===orcSync.id) return true;
+        if(numOrc&&r.orcamento&&String(r.orcamento).trim().toUpperCase()===numOrc) return true;
+        return r.id===rec.id;
+      });
+      if(parcelas.some(function(r){return r.status!=="recebido";})) novoStatus="aguardando_pagamento";
     }
+    if(pjSync){
+      pjSync.statusFinanceiro=novoStatus;
+      if(novoStatus==="pago") pjSync.status="pago";
+      else if(pjSync.status==="pago") pjSync.status="concluido";
+    }
+    if(orcSync) orcSync.statusFinanceiro=novoStatus;
   }
   function toggleReceivable(id){
     var recUpdated=null;
@@ -3927,6 +3942,7 @@ overflow-x:hidden;}<!DOCTYPE html>
       id:uid(),
       cliente:o.cliente,
       orcamento:o.numero||o.id,
+      orcamentoRef:o.id,
       nf:nfFinal,
       numeroDocumento:nfFinal,
       emailContato:o.emailResponsavel||(cli&&cli.email)||"",
