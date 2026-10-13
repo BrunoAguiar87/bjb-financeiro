@@ -2522,13 +2522,10 @@ overflow-x:hidden;}<!DOCTYPE html>
     });
   }
   function templateReforcoOrcamento(o){
-    var diasRest=diasValidadeRestanteOrc(o);
-    var diasTxt=diasRest!=null?Math.max(diasRest,0):5;
     return "Prezado(a) "+(o.responsavel||o.cliente||"Cliente")+",\n\n"+
       "Esperamos que esteja bem.\n\n"+
       "Gostaríamos de realizar um breve acompanhamento referente à proposta comercial nº "+(o.numero||o.id)+", elaborada pela BJB Caldeiraria Industrial para o projeto "+(o.descricao||"o serviço solicitado")+", no valor total de "+formatBRL(o.valor||0)+", encaminhada em "+formatDateBR(o.dataEnvio)+".\n\n"+
       "Nossa equipe permanece à inteira disposição para quaisquer esclarecimentos relacionados ao escopo dos serviços, especificações técnicas, prazos de execução, condições comerciais ou eventuais adequações que se façam necessárias.\n\n"+
-      "Ressaltamos que a proposta possui validade até "+(o.validade?formatDateBR(o.validade):"o final do período de 15 dias")+", restando "+diasTxt+" dia(s) para o término deste período.\n\n"+
       "Agradecemos pela oportunidade de apresentar nossa proposta e permanecemos à disposição para dar continuidade às tratativas e, caso seja de interesse, alinhar os próximos passos do projeto.\n\n"+
       "Aguardamos seu retorno.\n\n"+
       "Atenciosamente,\nBJB Caldeiraria Industrial";
