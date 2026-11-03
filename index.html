@@ -133,6 +133,33 @@ overflow-x:hidden;}<!DOCTYPE html>
   .dre-tbl tr.dre-res td{background:#fef9e7;font-weight:700;color:var(--navy);border-top:1px solid var(--amber-light);}
   .dre-tbl tr.dre-final td{background:#ecfdf3;font-weight:800;color:#166534;border-top:2px solid #15803d;border-bottom:2px solid #15803d;font-size:14px;}
   .dre-tbl tr.dre-final.neg td{background:#fef2f2;color:#b91c1c;border-color:#b91c1c;}
+  /* Relatório comercial */
+  .com-grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:16px;}
+  .com-sec{margin-top:16px;}
+  .com-sec-tit{font-size:12px;font-weight:700;color:var(--navy);text-transform:uppercase;letter-spacing:.04em;margin:0 0 8px;padding-bottom:5px;border-bottom:2px solid var(--amber-light);}
+  .com-sec-nota{font-weight:400;text-transform:none;letter-spacing:0;color:var(--stone-500);}
+  .com-funil-row{display:grid;grid-template-columns:110px 1fr 120px 70px;align-items:center;gap:8px;margin:7px 0;font-size:12px;}
+  .com-funil-rot{color:var(--navy);font-weight:600;}
+  .com-funil-track{background:var(--stone-100);border-radius:4px;height:14px;overflow:hidden;}
+  .com-funil-bar{height:100%;border-radius:4px;}
+  .com-funil-val{text-align:right;font-family:'JetBrains Mono',monospace;color:var(--navy);}
+  .com-funil-pct{text-align:right;color:var(--stone-500);font-size:11px;}
+  .com-legenda{display:flex;gap:14px;font-size:11px;color:var(--stone-500);margin-bottom:4px;}
+  .com-legenda i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:4px;vertical-align:-1px;}
+  .com-tend{display:flex;gap:6px;align-items:flex-end;height:150px;border-bottom:1px solid var(--stone-200);padding-top:6px;}
+  .com-tend-col{flex:1;display:flex;flex-direction:column;align-items:center;height:100%;cursor:default;}
+  .com-tend-bars{flex:1;width:100%;display:flex;align-items:flex-end;justify-content:center;gap:2px;}
+  .com-tend-bars div{width:34%;max-width:22px;border-radius:4px 4px 0 0;min-height:0;}
+  .com-tend-col:hover .com-tend-bars div{opacity:.8;}
+  .com-tend-lbl{font-size:11px;color:var(--stone-500);margin-top:4px;}
+  .com-tend-lbl.ativo{color:var(--navy);font-weight:700;}
+  .com-tend-sub{font-size:10px;color:var(--stone-500);}
+  .com-tbl{font-size:13px;}
+  .com-tbl th,.com-tbl td{padding:7px 10px;white-space:nowrap;}
+  .com-tbl td.num{font-family:'JetBrains Mono',monospace;}
+  .com-tbl tr.com-total td{font-weight:700;background:var(--stone-100) !important;border-top:2px solid var(--stone-300);}
+  .com-det summary{list-style:revert;}
+  @media (max-width:600px){ .com-funil-row{grid-template-columns:90px 1fr 90px;} .com-funil-pct{display:none;} }
   /* Tables */
   .table-card{padding:0;overflow:auto;}
   table{width:100%;border-collapse:collapse;font-size:14px;}
@@ -5811,114 +5838,293 @@ overflow-x:hidden;}<!DOCTYPE html>
       renderRelOrcamentosEmpresa()+
       renderRelOrcamentosResponsavel();
   }
+  // ── Relatório Comercial (análise profissional) ─────────
+  function comMesOrc(o){ return (o.dataEnvio||o.data||"").slice(0,7); }
+  function comDiasDesde(iso){ if(!iso) return null; var d=Math.floor((new Date(todayISO()+"T00:00:00")-new Date(iso+"T00:00:00"))/86400000); return isFinite(d)?d:null; }
+  function calcComercial(mes){
+    var base=mes?state.orcamentos.filter(function(o){return comMesOrc(o)===mes;}):state.orcamentos.slice();
+    var emit=base.filter(function(o){return o.status!=="rascunho";});
+    function v(o){return Number(o.valor)||0;}
+    function soma(l){return l.reduce(function(s,o){return s+v(o);},0);}
+    var aprov=emit.filter(function(o){return o.status==="aprovado";});
+    var neg=emit.filter(function(o){return o.status==="enviado";});
+    var rec=emit.filter(function(o){return o.status==="recusado";});
+    var decididos=aprov.length+rec.length;
+    var r={
+      mes:mes, rascunhos:base.length-emit.length,
+      qEmit:emit.length, vEmit:soma(emit),
+      qAprov:aprov.length, vAprov:soma(aprov),
+      qNeg:neg.length, vNeg:soma(neg),
+      qRec:rec.length, vRec:soma(rec)
+    };
+    r.convQtd=r.qEmit>0?r.qAprov/r.qEmit*100:null;
+    r.convValor=r.vEmit>0?r.vAprov/r.vEmit*100:null;
+    r.winRate=decididos>0?r.qAprov/decididos*100:null; // aprovadas ÷ (aprovadas + recusadas)
+    r.ticketAprov=r.qAprov>0?r.vAprov/r.qAprov:null;
+    r.ticketEmit=r.qEmit>0?r.vEmit/r.qEmit:null;
+    // Pipeline em aberto (por idade)
+    r.pipeline=neg.map(function(o){
+      return {o:o,dias:comDiasDesde(o.dataEnvio||o.data),reforcos:(o.reforcoOrcLog||[]).length};
+    }).sort(function(a,b){return (b.dias||0)-(a.dias||0);});
+    var idades=r.pipeline.filter(function(p){return p.dias!==null;});
+    r.idadeMedia=idades.length?idades.reduce(function(s,p){return s+p.dias;},0)/idades.length:null;
+    r.qParados=r.pipeline.filter(function(p){return (p.dias||0)>15;}).length;
+    // Por cliente
+    var pc={};
+    emit.forEach(function(o){
+      var k=o.cliente||"(sem cliente)";
+      if(!pc[k]) pc[k]={nome:k,q:0,v:0,qA:0,vA:0,vN:0,vR:0,qR:0,itens:[]};
+      var c=pc[k]; c.q++; c.v+=v(o); c.itens.push(o);
+      if(o.status==="aprovado"){c.qA++;c.vA+=v(o);} else if(o.status==="enviado"){c.vN+=v(o);} else if(o.status==="recusado"){c.qR++;c.vR+=v(o);}
+    });
+    r.clientes=Object.keys(pc).map(function(k){var c=pc[k];c.conv=c.q>0?c.qA/c.q*100:null;c.share=r.vAprov>0?c.vA/r.vAprov*100:null;return c;})
+      .sort(function(a,b){return (b.vA-a.vA)||(b.vN-a.vN)||(b.v-a.v);});
+    // Por responsável
+    var pr={};
+    emit.forEach(function(o){
+      var k=o.responsavel||"(sem responsável)";
+      if(!pr[k]) pr[k]={nome:k,q:0,v:0,qA:0,vA:0,vN:0,qR:0};
+      var x=pr[k]; x.q++; x.v+=v(o);
+      if(o.status==="aprovado"){x.qA++;x.vA+=v(o);} else if(o.status==="enviado"){x.vN+=v(o);} else if(o.status==="recusado"){x.qR++;}
+    });
+    r.responsaveis=Object.keys(pr).map(function(k){var x=pr[k];x.conv=x.q>0?x.qA/x.q*100:null;x.ticket=x.qA>0?x.vA/x.qA:null;return x;})
+      .sort(function(a,b){return (b.vA-a.vA)||(b.v-a.v);});
+    // Por tipo de serviço
+    var pt={};
+    emit.forEach(function(o){
+      var k=o.tipoServico||"Não informado";
+      if(!pt[k]) pt[k]={nome:k,q:0,v:0,qA:0,vA:0};
+      pt[k].q++; pt[k].v+=v(o); if(o.status==="aprovado"){pt[k].qA++;pt[k].vA+=v(o);}
+    });
+    r.tipos=Object.keys(pt).map(function(k){var t=pt[k];t.conv=t.q>0?t.qA/t.q*100:null;return t;}).sort(function(a,b){return b.v-a.v;});
+    r.qCliAprov=r.clientes.filter(function(c){return c.vA>0;}).length;
+    r.concentracaoTop3=r.vAprov>0?r.clientes.slice(0,3).reduce(function(s,c){return s+c.vA;},0)/r.vAprov*100:null;
+    return r;
+  }
+  function comTendencia(mesRef){
+    var ref=mesRef||todayISO().slice(0,7), arr=[], m=ref;
+    for(var i=0;i<6;i++){arr.unshift(m);m=mesAnterior(m);}
+    return arr.map(function(mm){var c=calcComercial(mm);return {mes:mm,vEmit:c.vEmit,vAprov:c.vAprov,qEmit:c.qEmit,qAprov:c.qAprov,conv:c.convQtd};});
+  }
+  function comPct(v,casas){return v===null||v===undefined||!isFinite(v)?"—":v.toFixed(casas===undefined?0:casas).replace(".",",")+"%";}
+
   function renderRelComercial(){
     var mesCom=(state.filtros.relatorios||{}).mesComercial||"";
-    var orcBase=mesCom?state.orcamentos.filter(function(o){return ((o.dataEnvio||o.data||"").slice(0,7))===mesCom;}):state.orcamentos;
-    var orcNaoRasc=orcBase.filter(function(o){return o.status!=="rascunho";});
-    var orcAprov=orcBase.filter(function(o){return o.status==="aprovado";});
-    var orcEnviados=orcBase.filter(function(o){return o.status==="enviado";});
-    var orcRecusados=orcBase.filter(function(o){return o.status==="recusado";});
-    var orcRascunho=orcBase.filter(function(o){return o.status==="rascunho";});
-    var taxaConv=orcNaoRasc.length>0?Math.round(orcAprov.length/orcNaoRasc.length*100):0;
-    var valorAprov=orcAprov.reduce(function(s,o){return s+(o.valor||0);},0);
-    var valorNegoc=orcEnviados.reduce(function(s,o){return s+(o.valor||0);},0);
-    var valorRecusado=orcRecusados.reduce(function(s,o){return s+(o.valor||0);},0);
-    function kpiMini(label,val,sub,cor){
-      return '<div class="stat-card" style="border-color:'+cor+';"><p class="stat-label">'+label+'</p><p class="stat-value" style="color:'+cor+';font-size:18px;">'+val+'</p>'+(sub?'<span class="stat-sub">'+sub+'</span>':'')+'</div>';
+    var C=calcComercial(mesCom);
+    var P=mesCom?calcComercial(mesAnterior(mesCom)):null;
+    function delta(a,b,ehPct){
+      if(!P) return "";
+      if(ehPct){ if(a===null||b===null) return ""; var d=a-b; return '<span style="color:'+(d>=0?"var(--green)":"var(--red)")+';">'+(d>=0?"▲ +":"▼ ")+d.toFixed(0).replace("-","−")+' p.p.</span> vs. mês ant.'; }
+      if(!b) return a?'<span style="color:var(--green);">novo</span> vs. mês ant.':"";
+      var p=(a-b)/Math.abs(b)*100; return '<span style="color:'+(p>=0?"var(--green)":"var(--red)")+';">'+(p>=0?"▲ +":"▼ ")+Math.abs(p).toFixed(0)+'%</span> vs. mês ant.';
     }
-    var kpisHtml='<div class="stats-grid" style="grid-template-columns:repeat(auto-fit,minmax(150px,1fr));margin-bottom:14px;">'+
-      kpiMini("Taxa de conversão",taxaConv+"%",orcAprov.length+"/"+orcNaoRasc.length+" aprovados",taxaConv>=50?"#15803d":taxaConv>=30?"#c97a1b":"#c1440e")+
-      kpiMini("Em negociação",formatBRL(valorNegoc),orcEnviados.length+" orçamento(s) aguardando aprovação","#1d6fa4")+
-      kpiMini("Valor aprovado",formatBRL(valorAprov),orcAprov.length+" orçamento(s)","#15803d")+
-      kpiMini("Recusados",orcRecusados.length>0?formatBRL(valorRecusado):"R$ 0,00",orcRecusados.length+" orçamento(s)","#c1440e")+
+    function kpi(rot,val,sub,d){
+      return '<div class="dre-ind"><p class="dre-ind-rot">'+rot+'</p><p class="dre-ind-val" style="color:var(--navy);">'+val+'</p><p class="dre-ind-sub">'+sub+'</p>'+(d?'<p class="dre-ind-sub">'+d+'</p>':'')+'</div>';
+    }
+    var kpis='<div class="dre-inds">'+
+      kpi("Propostas emitidas",formatBRL(C.vEmit),C.qEmit+" proposta(s) · ticket médio "+(C.ticketEmit?formatBRL(C.ticketEmit):"—"),P?delta(C.vEmit,P.vEmit):"")+
+      kpi("Valor aprovado",formatBRL(C.vAprov),C.qAprov+" proposta(s) · ticket médio "+(C.ticketAprov?formatBRL(C.ticketAprov):"—"),P?delta(C.vAprov,P.vAprov):"")+
+      kpi("Conversão",comPct(C.convQtd)+" <span style='font-size:12px;font-weight:500;color:var(--stone-500);'>qtd</span> · "+comPct(C.convValor)+" <span style='font-size:12px;font-weight:500;color:var(--stone-500);'>valor</span>","taxa de ganho nas decididas: "+comPct(C.winRate),P?delta(C.convQtd,P.convQtd,true):"")+
+      kpi("Pipeline em negociação",formatBRL(C.vNeg),C.qNeg+" proposta(s) · idade média "+(C.idadeMedia!==null?Math.round(C.idadeMedia)+" dias":"—"),C.qParados?'<span style="color:var(--red);">'+C.qParados+' parada(s) há mais de 15 dias</span>':"")+
     '</div>';
-
-    // ── Consolidado por empresa (aprovação / negociação / recusa + responsável) ──
-    function modaResponsavel(lista){
-      if(!lista.length) return null;
-      var cnt={};
-      lista.forEach(function(o){var r=o.responsavel||"(sem responsável)";cnt[r]=(cnt[r]||0)+1;});
-      var max=0,tops=[];
-      Object.keys(cnt).forEach(function(r){if(cnt[r]>max){max=cnt[r];tops=[r];}else if(cnt[r]===max)tops.push(r);});
-      return tops.join(" / ");
+    // Funil
+    function barra(rot,q,val,cor){
+      var w=C.vEmit>0?Math.max(val/C.vEmit*100,val>0?1.5:0):0;
+      return '<div class="com-funil-row"><span class="com-funil-rot">'+rot+'</span>'+
+        '<div class="com-funil-track" title="'+escapeHTML(rot)+': '+formatBRL(val)+' ('+q+')"><div class="com-funil-bar" style="width:'+w.toFixed(1)+'%;background:'+cor+';"></div></div>'+
+        '<span class="com-funil-val">'+formatBRL(val)+'</span><span class="com-funil-pct">'+(C.vEmit>0?comPct(val/C.vEmit*100):"—")+' · '+q+'</span></div>';
     }
-    var porEmpresaCom={};
-    orcNaoRasc.forEach(function(o){
-      var k=o.cliente||"(sem cliente)";
-      if(!porEmpresaCom[k]) porEmpresaCom[k]={aprovado:[],negociacao:[],recusado:[]};
-      if(o.status==="aprovado") porEmpresaCom[k].aprovado.push(o);
-      else if(o.status==="enviado") porEmpresaCom[k].negociacao.push(o);
-      else if(o.status==="recusado") porEmpresaCom[k].recusado.push(o);
-    });
-    var empresasList=Object.keys(porEmpresaCom).map(function(k){
-      var g=porEmpresaCom[k];
-      return {
-        empresa:k,aprovado:g.aprovado,negociacao:g.negociacao,recusado:g.recusado,
-        qtdAprovado:g.aprovado.length,qtdNegociacao:g.negociacao.length,qtdRecusado:g.recusado.length,
-        respAprovado:modaResponsavel(g.aprovado),respNegociacao:modaResponsavel(g.negociacao),respRecusado:modaResponsavel(g.recusado)
-      };
-    });
-    empresasList.sort(function(a,b){return (b.qtdAprovado-a.qtdAprovado)||(b.qtdNegociacao-a.qtdNegociacao)||(b.qtdRecusado-a.qtdRecusado);});
-    var rkAprov=empresasList.filter(function(e){return e.qtdAprovado>0;}).sort(function(a,b){return b.qtdAprovado-a.qtdAprovado;})[0];
-    var rkNeg=empresasList.filter(function(e){return e.qtdNegociacao>0;}).sort(function(a,b){return b.qtdNegociacao-a.qtdNegociacao;})[0];
-    var rkRec=empresasList.filter(function(e){return e.qtdRecusado>0;}).sort(function(a,b){return b.qtdRecusado-a.qtdRecusado;})[0];
-    function rankCard(label,cor,reg,qtd,respo,unidade){
-      if(!reg) return '<div class="stat-card" style="border-color:var(--stone-300);opacity:.6;"><p class="stat-label">'+label+'</p><p class="stat-value" style="font-size:13px;color:var(--stone-500);font-weight:400;">Sem dados no período</p></div>';
-      return '<div class="stat-card" style="border-color:'+cor+';">'+
-        '<p class="stat-label">'+label+'</p>'+
-        '<p class="stat-value" style="color:'+cor+';font-size:16px;">'+escapeHTML(reg.empresa)+'</p>'+
-        '<span class="stat-sub">'+qtd+' '+unidade+' · resp.: '+escapeHTML(respo||'—')+'</span>'+
-      '</div>';
-    }
-    var rankingHtml='<div class="stats-grid" style="grid-template-columns:repeat(auto-fit,minmax(210px,1fr));margin-bottom:14px;">'+
-      rankCard("🏆 Empresa que mais aprovou","#15803d",rkAprov,rkAprov?rkAprov.qtdAprovado:0,rkAprov?rkAprov.respAprovado:null,"aprovado(s)")+
-      rankCard("📤 Empresa com mais em negociação","#c97a1b",rkNeg,rkNeg?rkNeg.qtdNegociacao:0,rkNeg?rkNeg.respNegociacao:null,"em negociação")+
-      rankCard("✗ Empresa que mais recusou","#c1440e",rkRec,rkRec?rkRec.qtdRecusado:0,rkRec?rkRec.respRecusado:null,"recusado(s)")+
+    var funil='<div class="com-sec"><p class="com-sec-tit">Funil de propostas (por valor)</p>'+
+      barra("Emitidas",C.qEmit,C.vEmit,"#1e293b")+
+      barra("Aprovadas",C.qAprov,C.vAprov,"#15803d")+
+      barra("Em negociação",C.qNeg,C.vNeg,"#c97a1b")+
+      barra("Recusadas",C.qRec,C.vRec,"#b91c1c")+
     '</div>';
-
-    function badgeStatus(status){
-      var lbl={aprovado:"Aprovado",negociacao:"Negociação",recusado:"Recusado"}[status];
-      var icone={aprovado:"✅",negociacao:"📤",recusado:"✗"}[status];
-      var cls={aprovado:"status-orc-aprovado",negociacao:"status-orc-enviado",recusado:"status-orc-recusado"}[status];
-      return '<span class="status-btn '+cls+'" style="cursor:default;white-space:nowrap;">'+icone+' '+lbl+'</span>';
-    }
-    var gruposHtml=empresasList.map(function(e){
-      var itens=e.aprovado.map(function(o){return{o:o,status:"aprovado"};})
-        .concat(e.negociacao.map(function(o){return{o:o,status:"negociacao"};}))
-        .concat(e.recusado.map(function(o){return{o:o,status:"recusado"};}));
-      var itemRows=itens.map(function(it){
-        var o=it.o;
-        return '<tr>'+
-          '<td style="font-size:12px;color:var(--stone-500);white-space:nowrap;">'+escapeHTML(o.numero||'-')+'</td>'+
-          '<td>'+badgeStatus(it.status)+'</td>'+
-          '<td style="font-size:12px;color:#64748b;">'+escapeHTML(descricaoOrc(o)||'-')+'</td>'+
-          '<td style="font-size:12px;">'+escapeHTML(o.responsavel||'-')+'</td>'+
-          '<td class="num" style="font-weight:600;">'+formatBRL(o.valor||0)+'</td>'+
-          '<td style="font-size:12px;white-space:nowrap;">'+(o.dataEnvio?formatDateBR(o.dataEnvio):'-')+'</td>'+
-        '</tr>';
-      }).join("");
-      var resumoBadges=
-        (e.qtdAprovado?'<span class="status-btn status-orc-aprovado" style="cursor:default;">✅ '+e.qtdAprovado+'</span>':'')+
-        (e.qtdNegociacao?'<span class="status-btn status-orc-enviado" style="cursor:default;margin-left:4px;">📤 '+e.qtdNegociacao+'</span>':'')+
-        (e.qtdRecusado?'<span class="status-btn status-orc-recusado" style="cursor:default;margin-left:4px;">✗ '+e.qtdRecusado+'</span>':'');
-      return '<div style="margin-bottom:16px;">'+
-        '<div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px;background:var(--stone-50);border:1px solid var(--stone-200);border-bottom:none;border-radius:6px 6px 0 0;padding:8px 12px;">'+
-          '<span style="font-weight:700;color:var(--navy);font-size:13px;word-break:break-word;min-width:0;">🏢 '+escapeHTML(e.empresa)+'</span>'+
-          '<span>'+resumoBadges+'</span>'+
-        '</div>'+
-        '<div class="card table-card" style="margin:0;box-shadow:none;padding:0;border-radius:0 0 6px 6px;">'+
-        '<table><thead><tr><th>Nº</th><th>Status</th><th>Descrição</th><th>Responsável</th><th class="num">Valor</th><th>Data</th></tr></thead>'+
-        '<tbody>'+itemRows+'</tbody></table></div>'+
-      '</div>';
+    // Tendência 6 meses
+    var T=comTendencia(mesCom), maxT=T.reduce(function(m,t){return Math.max(m,t.vEmit);},0)||1;
+    var tend='<div class="com-sec"><p class="com-sec-tit">Evolução — 6 meses até '+formatMesBR(mesCom||todayISO().slice(0,7))+'</p>'+
+      '<div class="com-legenda"><span><i style="background:#94a3b8;"></i>Emitido</span><span><i style="background:#c97a1b;"></i>Aprovado</span></div>'+
+      '<div class="com-tend">'+T.map(function(t){
+        var h1=t.vEmit/maxT*100, h2=t.vAprov/maxT*100;
+        return '<div class="com-tend-col" title="'+formatMesBR(t.mes)+' — emitido '+formatBRL(t.vEmit)+' ('+t.qEmit+') · aprovado '+formatBRL(t.vAprov)+' ('+t.qAprov+') · conversão '+comPct(t.conv)+'">'+
+          '<div class="com-tend-bars"><div style="height:'+h1.toFixed(1)+'%;background:#94a3b8;"></div><div style="height:'+h2.toFixed(1)+'%;background:#c97a1b;"></div></div>'+
+          '<span class="com-tend-lbl'+(t.mes===mesCom?' ativo':'')+'">'+formatMesBR(t.mes)+'</span><span class="com-tend-sub">'+comPct(t.conv)+'</span></div>';
+      }).join("")+'</div><p class="dre-ind-sub" style="margin-top:4px;">Percentual abaixo de cada mês = conversão em quantidade.</p></div>';
+    // Clientes
+    var cliRows=C.clientes.map(function(c){
+      return '<tr><td>'+escapeHTML(c.nome)+'</td><td class="num">'+c.q+'</td><td class="num">'+formatBRL(c.v)+'</td><td class="num" style="'+(c.vA>0?'color:var(--green);font-weight:600;':'')+'">'+formatBRL(c.vA)+'</td><td class="num">'+formatBRL(c.vN)+'</td><td class="num">'+formatBRL(c.vR)+'</td><td class="num">'+comPct(c.conv)+'</td><td class="num">'+comPct(c.share,1)+'</td></tr>';
     }).join("");
-
-    var hdr=mkRelHeader("📊 Relatório Comercial — Orçamentos","filtro-rel-comercial-mes",mesCom,"comercial");
-    return '<div class="card">'+hdr+
-      kpisHtml+
-      rankingHtml+
-      (empresasList.length?gruposHtml:'<p style="color:var(--stone-500);font-size:13px;">Nenhum orçamento no período.</p>')+
-      (orcRascunho.length?'<p style="font-size:11px;color:var(--stone-500);margin-top:10px;">+ '+orcRascunho.length+' orçamento(s) ainda em elaboração (rascunho), não incluído(s) acima.</p>':'')+
+    var clientes='<div class="com-sec"><p class="com-sec-tit">Desempenho por cliente'+(C.concentracaoTop3!==null&&C.qCliAprov>3?' <span class="com-sec-nota">· 3 maiores clientes = '+comPct(C.concentracaoTop3)+' do valor aprovado</span>':'')+'</p>'+
+      '<div style="overflow-x:auto;"><table class="com-tbl"><thead><tr><th>Cliente</th><th class="num">Propostas</th><th class="num">Valor proposto</th><th class="num">Aprovado</th><th class="num">Em negociação</th><th class="num">Recusado</th><th class="num">Conversão</th><th class="num">% do aprovado</th></tr></thead><tbody>'+
+      (cliRows||'<tr><td colspan="8" style="color:var(--stone-500);">Nenhuma proposta no período.</td></tr>')+
+      (C.clientes.length?'<tr class="com-total"><td>Total</td><td class="num">'+C.qEmit+'</td><td class="num">'+formatBRL(C.vEmit)+'</td><td class="num">'+formatBRL(C.vAprov)+'</td><td class="num">'+formatBRL(C.vNeg)+'</td><td class="num">'+formatBRL(C.vRec)+'</td><td class="num">'+comPct(C.convQtd)+'</td><td class="num">100%</td></tr>':'')+
+      '</tbody></table></div></div>';
+    // Responsáveis
+    var respRows=C.responsaveis.map(function(x){
+      return '<tr><td>'+escapeHTML(x.nome)+'</td><td class="num">'+x.q+'</td><td class="num">'+formatBRL(x.v)+'</td><td class="num" style="'+(x.vA>0?'color:var(--green);font-weight:600;':'')+'">'+formatBRL(x.vA)+'</td><td class="num">'+formatBRL(x.vN)+'</td><td class="num">'+comPct(x.conv)+'</td><td class="num">'+(x.ticket?formatBRL(x.ticket):"—")+'</td></tr>';
+    }).join("");
+    var resp='<div class="com-sec"><p class="com-sec-tit">Desempenho por responsável</p><div style="overflow-x:auto;"><table class="com-tbl"><thead><tr><th>Responsável</th><th class="num">Propostas</th><th class="num">Valor proposto</th><th class="num">Aprovado</th><th class="num">Em negociação</th><th class="num">Conversão</th><th class="num">Ticket médio aprovado</th></tr></thead><tbody>'+
+      (respRows||'<tr><td colspan="7" style="color:var(--stone-500);">—</td></tr>')+'</tbody></table></div></div>';
+    // Tipo de serviço (só se houver informação)
+    var temTipo=C.tipos.some(function(t){return t.nome!=="Não informado";});
+    var tipos=temTipo?'<div class="com-sec"><p class="com-sec-tit">Por tipo de serviço</p><div style="overflow-x:auto;"><table class="com-tbl"><thead><tr><th>Tipo de serviço</th><th class="num">Propostas</th><th class="num">Valor proposto</th><th class="num">Aprovado</th><th class="num">Conversão</th></tr></thead><tbody>'+
+      C.tipos.map(function(t){return '<tr><td>'+escapeHTML(t.nome)+'</td><td class="num">'+t.q+'</td><td class="num">'+formatBRL(t.v)+'</td><td class="num">'+formatBRL(t.vA)+'</td><td class="num">'+comPct(t.conv)+'</td></tr>';}).join("")+
+      '</tbody></table></div></div>':'';
+    // Pipeline em aberto
+    var pipeRows=C.pipeline.map(function(p){
+      var o=p.o, alerta=(p.dias||0)>15;
+      return '<tr><td style="white-space:nowrap;">'+escapeHTML(o.numero||"-")+'</td><td>'+escapeHTML(o.cliente||"-")+'</td><td style="font-size:12px;color:#64748b;max-width:280px;white-space:normal;">'+escapeHTML(descricaoOrc(o)||"-")+'</td><td>'+escapeHTML(o.responsavel||"-")+'</td><td class="num">'+formatBRL(o.valor||0)+'</td><td style="white-space:nowrap;">'+(o.dataEnvio?formatDateBR(o.dataEnvio):"-")+'</td>'+
+        '<td class="num" style="'+(alerta?'color:var(--red);font-weight:700;':'')+'">'+(p.dias!==null?p.dias+" d":"—")+'</td><td class="num">'+(p.reforcos||"—")+'</td></tr>';
+    }).join("");
+    var pipe='<div class="com-sec"><p class="com-sec-tit">Propostas em aberto — acompanhamento <span class="com-sec-nota">· ordenadas pela mais antiga</span></p><div style="overflow-x:auto;"><table class="com-tbl"><thead><tr><th>Nº</th><th>Cliente</th><th>Descrição</th><th>Responsável</th><th class="num">Valor</th><th>Enviada em</th><th class="num">Em aberto</th><th class="num">Reforços</th></tr></thead><tbody>'+
+      (pipeRows||'<tr><td colspan="8" style="color:var(--stone-500);">Nenhuma proposta em negociação.</td></tr>')+'</tbody></table></div></div>';
+    // Detalhamento (recolhível)
+    var STL={aprovado:["Aprovado","status-orc-aprovado"],enviado:["Negociação","status-orc-enviado"],recusado:["Recusado","status-orc-recusado"]};
+    var det=C.clientes.length?'<details class="com-sec com-det"><summary class="com-sec-tit" style="cursor:pointer;">Detalhamento das propostas por cliente ('+C.qEmit+')</summary>'+
+      C.clientes.map(function(c){
+        return '<p style="font-weight:700;color:var(--navy);font-size:13px;margin:12px 0 4px;">'+escapeHTML(c.nome)+' <span style="font-weight:400;color:var(--stone-500);font-size:12px;">· '+c.q+' proposta(s) · '+formatBRL(c.v)+'</span></p>'+
+          '<div style="overflow-x:auto;"><table class="com-tbl"><thead><tr><th>Nº</th><th>Status</th><th>Descrição</th><th>Responsável</th><th class="num">Valor</th><th>Enviada em</th></tr></thead><tbody>'+
+          c.itens.slice().sort(function(a,b){return (b.dataEnvio||"").localeCompare(a.dataEnvio||"");}).map(function(o){var st=STL[o.status]||[o.status,""];
+            return '<tr><td style="white-space:nowrap;">'+escapeHTML(o.numero||"-")+'</td><td><span class="status-btn '+st[1]+'" style="cursor:default;">'+st[0]+'</span></td><td style="font-size:12px;color:#64748b;white-space:normal;">'+escapeHTML(descricaoOrc(o)||"-")+'</td><td>'+escapeHTML(o.responsavel||"-")+'</td><td class="num">'+formatBRL(o.valor||0)+'</td><td>'+(o.dataEnvio?formatDateBR(o.dataEnvio):"-")+'</td></tr>';
+          }).join("")+'</tbody></table></div>';
+      }).join("")+'</details>':'';
+    var hdr=mkRelHeader("📊 Relatório Comercial — Propostas e Orçamentos","filtro-rel-comercial-mes",mesCom,"comercial");
+    return '<div class="card">'+hdr+kpis+
+      '<div class="com-grid2">'+funil+tend+'</div>'+
+      pipe+clientes+resp+tipos+det+
+      '<p class="dre-ind-sub" style="margin-top:10px;">Período pela data de envio da proposta. Conversão = aprovadas ÷ emitidas; taxa de ganho = aprovadas ÷ (aprovadas + recusadas). Rascunhos não entram'+(C.rascunhos?' ('+C.rascunhos+' em elaboração no período)':'')+'.</p>'+
     '</div>';
+  }
+
+  function exportarComercialPDF(mes){
+    var jspdf=window.jspdf&&window.jspdf.jsPDF;
+    if(!jspdf){alert("jsPDF ainda carregando. Tente novamente em instantes.");return;}
+    var C=calcComercial(mes), P=mes?calcComercial(mesAnterior(mes)):null, T=comTendencia(mes);
+    var doc=new jspdf({orientation:"portrait",unit:"mm",format:"a4"});
+    var W=210,H=297,mx=14,y=0,limite=279,LW=W-mx*2;
+    var per=mes?formatMesBR(mes):"Todos os períodos";
+    function pct(v,c){return v===null||v===undefined||!isFinite(v)?"-":v.toFixed(c===undefined?0:c).replace(".",",")+"%";}
+    function cab(cont){
+      doc.setFillColor(30,41,59); doc.rect(0,0,W,30,"F");
+      doc.setFillColor(201,122,27); doc.rect(0,30,W,1.2,"F");
+      doc.setTextColor(245,196,80); doc.setFontSize(15); doc.setFont("helvetica","bold");
+      doc.text("BJB CALDEIRARIA INDUSTRIAL LTDA",mx,12);
+      doc.setTextColor(255,255,255); doc.setFontSize(10); doc.setFont("helvetica","normal");
+      doc.text("Relatório Comercial — Propostas e Orçamentos"+(cont?" (continuação)":""),mx,19);
+      doc.setFontSize(8.5); doc.text("Período: "+per+"  |  Base: data de envio da proposta",mx,25);
+      return 38;
+    }
+    function quebra(h){ if(y+h>limite){ doc.addPage(); y=cab(true); return true;} return false; }
+    function secao(t){ quebra(32); doc.setFontSize(9); doc.setFont("helvetica","bold"); doc.setTextColor(30,41,59); doc.text(t.toUpperCase(),mx,y+3.5); doc.setDrawColor(201,122,27); doc.setLineWidth(0.4); doc.line(mx,y+5.2,mx+LW,y+5.2); doc.setLineWidth(0.2); y+=8; }
+    function tabela(cols,rows,opts){
+      opts=opts||{}; var lh=3.2;
+      function head(){ doc.setFillColor(30,41,59); doc.rect(mx,y,LW,6.5,"F"); doc.setFontSize(6.8); doc.setFont("helvetica","bold"); doc.setTextColor(255,255,255);
+        var cx=mx; cols.forEach(function(c){ doc.text(c.l,c.a==="r"?cx+c.w-1.5:cx+1.5,y+4.3,{align:c.a==="r"?"right":"left"}); cx+=c.w; }); y+=6.5; }
+      head();
+      rows.forEach(function(row,i){
+        doc.setFontSize(7.2);
+        var cells=cols.map(function(c,ci){return doc.splitTextToSize(String(row.c[ci]==null?"-":row.c[ci]),c.w-3);});
+        var n=cells.reduce(function(m,l){return Math.max(m,l.length);},1), h=Math.max(5.6,n*lh+2.4);
+        if(y+h>limite){ doc.addPage(); y=cab(true); head(); doc.setFontSize(7.2); }
+        if(row.total){ doc.setFillColor(241,245,249); doc.rect(mx,y,LW,h,"F"); doc.setDrawColor(148,163,184); doc.line(mx,y,mx+LW,y); }
+        else if(i%2===1){ doc.setFillColor(248,250,252); doc.rect(mx,y,LW,h,"F"); }
+        var cx=mx;
+        cols.forEach(function(c,ci){
+          var cor=(row.cor&&row.cor[ci])||[30,41,59];
+          doc.setFont("helvetica",(row.total||(row.bold&&row.bold[ci]))?"bold":"normal"); doc.setTextColor(cor[0],cor[1],cor[2]);
+          cells[ci].forEach(function(ln,li){ doc.text(ln,c.a==="r"?cx+c.w-1.5:cx+1.5,y+3.9+li*lh,{align:c.a==="r"?"right":"left"}); });
+          cx+=c.w;
+        });
+        y+=h;
+      });
+      y+=5;
+    }
+    y=cab(false);
+    // ── KPIs ──
+    function var_(a,b){ if(!P) return ""; if(!b) return a?"novo vs. mês ant.":""; var p=(a-b)/Math.abs(b)*100; return (p>=0?"+":"-")+Math.abs(p).toFixed(0)+"% vs. mês ant."; }
+    var K=[
+      ["PROPOSTAS EMITIDAS",formatBRL(C.vEmit),C.qEmit+" proposta(s)",var_(C.vEmit,P&&P.vEmit)],
+      ["VALOR APROVADO",formatBRL(C.vAprov),C.qAprov+" proposta(s)",var_(C.vAprov,P&&P.vAprov)],
+      ["CONVERSÃO",pct(C.convQtd)+" / "+pct(C.convValor),"qtd / valor","ganho decididas: "+pct(C.winRate)],
+      ["EM NEGOCIAÇÃO",formatBRL(C.vNeg),C.qNeg+" proposta(s)",C.qParados?C.qParados+" parada(s) > 15 dias":"idade média "+(C.idadeMedia!==null?Math.round(C.idadeMedia)+" d":"-")]
+    ];
+    var bw=(LW-3*3)/4;
+    K.forEach(function(k,i){
+      var x=mx+i*(bw+3);
+      doc.setFillColor(248,250,252); doc.setDrawColor(226,232,240); doc.roundedRect(x,y,bw,21,1.5,1.5,"FD");
+      doc.setFontSize(6.6); doc.setFont("helvetica","normal"); doc.setTextColor(100,116,139); doc.text(k[0],x+3,y+5);
+      doc.setFontSize(10.5); doc.setFont("helvetica","bold"); doc.setTextColor(30,41,59); doc.text(k[1],x+3,y+11);
+      doc.setFontSize(6.6); doc.setFont("helvetica","normal"); doc.setTextColor(100,116,139); doc.text(k[2],x+3,y+15.2);
+      if(k[3]){ var neg=/^-|parada/.test(k[3]); var pos=/^\+|novo/.test(k[3]); doc.setTextColor(neg?185:(pos?21:100),neg?28:(pos?128:116),neg?28:(pos?61:139)); doc.text(k[3],x+3,y+18.8); }
+    });
+    y+=27;
+    // ── Funil + tendência lado a lado ──
+    var colW=(LW-8)/2, y0=y;
+    doc.setFontSize(9); doc.setFont("helvetica","bold"); doc.setTextColor(30,41,59);
+    doc.text("FUNIL DE PROPOSTAS (VALOR)",mx,y+3.5); doc.text("EVOLUÇÃO — 6 MESES",mx+colW+8,y+3.5);
+    doc.setDrawColor(201,122,27); doc.setLineWidth(0.4); doc.line(mx,y+5.2,mx+colW,y+5.2); doc.line(mx+colW+8,y+5.2,mx+LW,y+5.2); doc.setLineWidth(0.2);
+    var fy=y+9;
+    [["Emitidas",C.qEmit,C.vEmit,[30,41,59]],["Aprovadas",C.qAprov,C.vAprov,[21,128,61]],["Em negociação",C.qNeg,C.vNeg,[201,122,27]],["Recusadas",C.qRec,C.vRec,[185,28,28]]].forEach(function(f){
+      doc.setFontSize(7.2); doc.setFont("helvetica","normal"); doc.setTextColor(71,85,105); doc.text(f[0]+" ("+f[1]+")",mx,fy+3);
+      doc.setFont("helvetica","bold"); doc.setTextColor(30,41,59); doc.text(formatBRL(f[2])+"  ·  "+(C.vEmit>0?pct(f[2]/C.vEmit*100):"-"),mx+colW,fy+3,{align:"right"});
+      doc.setFillColor(241,245,249); doc.roundedRect(mx,fy+4.5,colW,3.2,1,1,"F");
+      var w=C.vEmit>0?Math.max(f[2]/C.vEmit*colW,f[2]>0?1.5:0):0;
+      if(w>0){ doc.setFillColor(f[3][0],f[3][1],f[3][2]); doc.roundedRect(mx,fy+4.5,w,3.2,1,1,"F"); }
+      fy+=10.5;
+    });
+    // tendência
+    var tx=mx+colW+8, ty=y+10, th=30, tw=colW, maxT=T.reduce(function(m,t){return Math.max(m,t.vEmit);},0)||1, slot=tw/6;
+    doc.setDrawColor(203,213,225); doc.line(tx,ty+th,tx+tw,ty+th);
+    T.forEach(function(t,i){
+      var bx=tx+i*slot+slot*0.18, bwid=slot*0.3;
+      var h1=t.vEmit/maxT*th, h2=t.vAprov/maxT*th;
+      doc.setFillColor(148,163,184); if(h1>0) doc.rect(bx,ty+th-h1,bwid,h1,"F");
+      doc.setFillColor(201,122,27); if(h2>0) doc.rect(bx+bwid+0.6,ty+th-h2,bwid,h2,"F");
+      doc.setFontSize(6.3); doc.setFont("helvetica",t.mes===mes?"bold":"normal"); doc.setTextColor(71,85,105);
+      doc.text(formatMesBR(t.mes),tx+i*slot+slot/2,ty+th+3.5,{align:"center"});
+      doc.setTextColor(100,116,139); doc.setFont("helvetica","normal"); doc.text(pct(t.conv),tx+i*slot+slot/2,ty+th+6.8,{align:"center"});
+    });
+    doc.setFillColor(148,163,184); doc.rect(tx,ty+th+9,2.5,2.5,"F"); doc.setFontSize(6.5); doc.setTextColor(71,85,105); doc.text("Emitido",tx+3.5,ty+th+11.2);
+    doc.setFillColor(201,122,27); doc.rect(tx+18,ty+th+9,2.5,2.5,"F"); doc.text("Aprovado",tx+21.5,ty+th+11.2);
+    doc.text("% = conversão em qtd",tx+tw,ty+th+11.2,{align:"right"});
+    y=Math.max(fy,ty+th+14)+4;
+    // ── Pipeline ──
+    secao("Propostas em aberto — acompanhamento");
+    var pr=C.pipeline.map(function(p){var o=p.o,al=(p.dias||0)>15;return {c:[o.numero||"-",o.cliente||"-",descricaoOrc(o)||"-",o.responsavel||"-",formatBRL(o.valor||0),o.dataEnvio?formatDateBR(o.dataEnvio):"-",p.dias!==null?p.dias+" d":"-",p.reforcos||"-"],cor:al?{6:[185,28,28]}:null,bold:al?{6:true}:null};});
+    if(!pr.length) pr=[{c:["-","Nenhuma proposta em negociação","","","","","",""]}];
+    tabela([{l:"Nº",w:16},{l:"CLIENTE",w:34},{l:"DESCRIÇÃO",w:46},{l:"RESPONSÁVEL",w:24},{l:"VALOR",w:24,a:"r"},{l:"ENVIADA",w:16},{l:"ABERTO",w:12,a:"r"},{l:"REF.",w:LW-172,a:"r"}],pr);
+    // ── Clientes ──
+    secao("Desempenho por cliente"+(C.concentracaoTop3!==null&&C.qCliAprov>3?"  ·  3 maiores = "+pct(C.concentracaoTop3)+" do aprovado":""));
+    var cr=C.clientes.map(function(c){return {c:[c.nome,c.q,formatBRL(c.v),formatBRL(c.vA),formatBRL(c.vN),formatBRL(c.vR),pct(c.conv),pct(c.share,1)],cor:c.vA>0?{3:[21,101,52]}:null,bold:c.vA>0?{3:true}:null};});
+    if(cr.length) cr.push({total:true,c:["Total",C.qEmit,formatBRL(C.vEmit),formatBRL(C.vAprov),formatBRL(C.vNeg),formatBRL(C.vRec),pct(C.convQtd),"100%"]});
+    else cr=[{c:["Nenhuma proposta no período","","","","","","",""]}];
+    tabela([{l:"CLIENTE",w:44},{l:"QTD",w:10,a:"r"},{l:"PROPOSTO",w:24,a:"r"},{l:"APROVADO",w:24,a:"r"},{l:"NEGOCIAÇÃO",w:24,a:"r"},{l:"RECUSADO",w:22,a:"r"},{l:"CONV.",w:14,a:"r"},{l:"% APROV.",w:LW-162,a:"r"}],cr);
+    // ── Responsáveis ──
+    secao("Desempenho por responsável");
+    var rr=C.responsaveis.map(function(x){return {c:[x.nome,x.q,formatBRL(x.v),formatBRL(x.vA),formatBRL(x.vN),pct(x.conv),x.ticket?formatBRL(x.ticket):"-"],cor:x.vA>0?{3:[21,101,52]}:null,bold:x.vA>0?{3:true}:null};});
+    if(!rr.length) rr=[{c:["-","","","","","",""]}];
+    tabela([{l:"RESPONSÁVEL",w:44},{l:"QTD",w:12,a:"r"},{l:"PROPOSTO",w:28,a:"r"},{l:"APROVADO",w:28,a:"r"},{l:"NEGOCIAÇÃO",w:28,a:"r"},{l:"CONV.",w:14,a:"r"},{l:"TICKET MÉDIO",w:LW-154,a:"r"}],rr);
+    // ── Tipo de serviço ──
+    if(C.tipos.some(function(t){return t.nome!=="Não informado";})){
+      secao("Por tipo de serviço");
+      tabela([{l:"TIPO DE SERVIÇO",w:70},{l:"QTD",w:16,a:"r"},{l:"PROPOSTO",w:34,a:"r"},{l:"APROVADO",w:34,a:"r"},{l:"CONV.",w:LW-154,a:"r"}],
+        C.tipos.map(function(t){return {c:[t.nome,t.q,formatBRL(t.v),formatBRL(t.vA),pct(t.conv)]};}));
+    }
+    // ── Notas ──
+    quebra(16);
+    doc.setFontSize(6.8); doc.setFont("helvetica","normal"); doc.setTextColor(100,116,139);
+    var notas=doc.splitTextToSize("Notas: período considerado pela data de envio da proposta. Conversão = propostas aprovadas ÷ emitidas (em quantidade e em valor). Taxa de ganho = aprovadas ÷ (aprovadas + recusadas). Propostas em rascunho não são consideradas"+(C.rascunhos?" ("+C.rascunhos+" em elaboração no período)":"")+". Propostas em aberto há mais de 15 dias aparecem em vermelho.",LW);
+    doc.text(notas,mx,y+2);
+    // ── Rodapé ──
+    var tp=doc.getNumberOfPages();
+    for(var pg=1;pg<=tp;pg++){
+      doc.setPage(pg);
+      doc.setFillColor(241,245,249); doc.rect(0,H-10,W,10,"F");
+      doc.setFontSize(6.8); doc.setTextColor(100,116,139); doc.setFont("helvetica","normal");
+      doc.text("BJB Caldeiraria Industrial LTDA  |  Relatório Comercial  |  Documento gerencial para uso interno",mx,H-4);
+      doc.text("Gerado em "+formatDateBR(todayISO())+"  |  Pág. "+pg+" de "+tp,W-mx,H-4,{align:"right"});
+    }
+    doc.save("Relatorio-Comercial-BJB-"+(mes||"geral")+".pdf");
   }
 
   function renderRelOrcamentosEmpresa(){
@@ -7590,6 +7796,7 @@ overflow-x:hidden;}<!DOCTYPE html>
   });
 
   function exportarRelSecaoPDF(secao,mes){
+    if(secao==="comercial"){ exportarComercialPDF(mes); return; }
     var jspdf=window.jspdf&&window.jspdf.jsPDF;
     if(!jspdf){alert("jsPDF não carregado. Aguarde e tente novamente.");return;}
     var doc=new jspdf({orientation:"portrait",unit:"mm",format:"a4"});
@@ -7706,78 +7913,6 @@ overflow-x:hidden;}<!DOCTYPE html>
       var cols=[{label:"Responsavel",w:65},{label:"Qtd",w:15},{label:"Aprovado",w:32,align:"right"},{label:"Enviado",w:30,align:"right"},{label:"Recusado",w:28,align:"right"},{label:"Conv.",w:W-mx*2-170,align:"right"}];
       var rows=lista.map(function(e){return[e.resp,e.qtd,formatBRL(e.aprovado),formatBRL(e.enviado),formatBRL(e.recusado),(e.qtd>0?Math.round((e.qtdAprovado/e.qtd)*100):0)+"%"];});
       drawTable(cols,rows,y);
-    } else if(secao==="comercial"){
-      var orcBaseP=mes?state.orcamentos.filter(function(o){return ((o.dataEnvio||o.data||"").slice(0,7))===mes;}):state.orcamentos;
-      var orcNaoRascP=orcBaseP.filter(function(o){return o.status!=="rascunho";});
-      var orcAprovP=orcBaseP.filter(function(o){return o.status==="aprovado";});
-      var orcEnviadosP=orcBaseP.filter(function(o){return o.status==="enviado";});
-      var orcRecusadosP=orcBaseP.filter(function(o){return o.status==="recusado";});
-      var taxaConvP=orcNaoRascP.length>0?Math.round(orcAprovP.length/orcNaoRascP.length*100):0;
-      var valorAprovP=orcAprovP.reduce(function(s,o){return s+(o.valor||0);},0);
-      var valorNegocP=orcEnviadosP.reduce(function(s,o){return s+(o.valor||0);},0);
-      // Resumo (KPIs)
-      doc.setFontSize(8.5); doc.setTextColor(30,41,59); doc.setFont("helvetica","bold");
-      doc.text("Conversao: "+taxaConvP+"% ("+orcAprovP.length+"/"+orcNaoRascP.length+")     Em negociacao: "+formatBRL(valorNegocP)+" ("+orcEnviadosP.length+")     Aprovado: "+formatBRL(valorAprovP)+" ("+orcAprovP.length+")     Recusados: "+orcRecusadosP.length,mx,y);
-      y+=8;
-      // Consolidado por empresa (aprovacao / negociacao / recusa + responsavel)
-      function modaResponsavelP(lista){
-        if(!lista.length) return null;
-        var cnt={};
-        lista.forEach(function(o){var r=o.responsavel||"(sem responsavel)";cnt[r]=(cnt[r]||0)+1;});
-        var max=0,tops=[];
-        Object.keys(cnt).forEach(function(r){if(cnt[r]>max){max=cnt[r];tops=[r];}else if(cnt[r]===max)tops.push(r);});
-        return tops.join(" / ");
-      }
-      var porEmpresaP={};
-      orcNaoRascP.forEach(function(o){
-        var k=o.cliente||"(sem cliente)";
-        if(!porEmpresaP[k]) porEmpresaP[k]={aprovado:[],negociacao:[],recusado:[]};
-        if(o.status==="aprovado") porEmpresaP[k].aprovado.push(o);
-        else if(o.status==="enviado") porEmpresaP[k].negociacao.push(o);
-        else if(o.status==="recusado") porEmpresaP[k].recusado.push(o);
-      });
-      var empresasListP=Object.keys(porEmpresaP).map(function(k){
-        var g=porEmpresaP[k];
-        return{empresa:k,aprovado:g.aprovado,negociacao:g.negociacao,recusado:g.recusado,
-          qtdAprovado:g.aprovado.length,qtdNegociacao:g.negociacao.length,qtdRecusado:g.recusado.length,
-          respAprovado:modaResponsavelP(g.aprovado),respNegociacao:modaResponsavelP(g.negociacao),respRecusado:modaResponsavelP(g.recusado)};
-      });
-      empresasListP.sort(function(a,b){return (b.qtdAprovado-a.qtdAprovado)||(b.qtdNegociacao-a.qtdNegociacao)||(b.qtdRecusado-a.qtdRecusado);});
-      var rkAprovP=empresasListP.filter(function(e){return e.qtdAprovado>0;}).sort(function(a,b){return b.qtdAprovado-a.qtdAprovado;})[0];
-      var rkNegP=empresasListP.filter(function(e){return e.qtdNegociacao>0;}).sort(function(a,b){return b.qtdNegociacao-a.qtdNegociacao;})[0];
-      var rkRecP=empresasListP.filter(function(e){return e.qtdRecusado>0;}).sort(function(a,b){return b.qtdRecusado-a.qtdRecusado;})[0];
-      doc.setFontSize(7.5); doc.setTextColor(71,85,105); doc.setFont("helvetica","normal");
-      doc.text("Mais aprovou: "+(rkAprovP?rkAprovP.empresa+" ("+rkAprovP.qtdAprovado+", resp. "+(rkAprovP.respAprovado||"-")+")":"-")+"     Mais em negociacao: "+(rkNegP?rkNegP.empresa+" ("+rkNegP.qtdNegociacao+", resp. "+(rkNegP.respNegociacao||"-")+")":"-")+"     Mais recusou: "+(rkRecP?rkRecP.empresa+" ("+rkRecP.qtdRecusado+", resp. "+(rkRecP.respRecusado||"-")+")":"-"),mx,y);
-      y+=7;
-      doc.setFontSize(9.5); doc.setTextColor(30,41,59); doc.setFont("helvetica","bold"); doc.text("Consolidado por empresa",mx,y); y+=3;
-      var STATUS_LBL_P={aprovado:"Aprovado",negociacao:"Negociacao",recusado:"Recusado"};
-      var rowsCons=[];
-      empresasListP.forEach(function(e){
-        e.aprovado.forEach(function(o){rowsCons.push([e.empresa,STATUS_LBL_P.aprovado,descricaoOrc(o)||"-",o.responsavel||"-",formatBRL(o.valor||0),formatDateBR(o.dataEnvio||"")]);});
-        e.negociacao.forEach(function(o){rowsCons.push([e.empresa,STATUS_LBL_P.negociacao,descricaoOrc(o)||"-",o.responsavel||"-",formatBRL(o.valor||0),formatDateBR(o.dataEnvio||"")]);});
-        e.recusado.forEach(function(o){rowsCons.push([e.empresa,STATUS_LBL_P.recusado,descricaoOrc(o)||"-",o.responsavel||"-",formatBRL(o.valor||0),formatDateBR(o.dataEnvio||"")]);});
-      });
-      var colsCons=[{label:"Empresa",w:38},{label:"Status",w:24},{label:"Descricao",w:38},{label:"Responsavel",w:26},{label:"Valor",w:26,align:"right"},{label:"Data",w:W-mx*2-152,align:"right"}];
-      if(!rowsCons.length) rowsCons=[["-","Nenhum orcamento no periodo","","","",""]];
-      y=drawTable(colsCons,rowsCons,y)+7;
-      if(y>235){doc.addPage();y=15;}
-      // Desempenho por responsavel
-      doc.setFontSize(9.5); doc.setTextColor(30,64,175); doc.setFont("helvetica","bold"); doc.text("Desempenho por responsavel",mx,y); y+=3;
-      var porRespP={};
-      orcBaseP.forEach(function(o){
-        var k=o.responsavel||"(sem responsavel)";
-        if(!porRespP[k]) porRespP[k]={qtd:0,qtdNaoRasc:0,aprovado:0,enviado:0,recusado:0,qtdAprovado:0};
-        porRespP[k].qtd++;
-        if(o.status!=="rascunho") porRespP[k].qtdNaoRasc++;
-        if(o.status==="aprovado"){porRespP[k].aprovado+=o.valor||0;porRespP[k].qtdAprovado++;}
-        else if(o.status==="enviado") porRespP[k].enviado+=o.valor||0;
-        else if(o.status==="recusado") porRespP[k].recusado+=o.valor||0;
-      });
-      var listaRespP=Object.keys(porRespP).map(function(k){return Object.assign({resp:k},porRespP[k]);}).sort(function(a,b){return b.aprovado-a.aprovado;});
-      var colsP=[{label:"Responsavel",w:55},{label:"Qtd",w:18},{label:"Aprovado",w:32,align:"right"},{label:"Negociacao",w:32,align:"right"},{label:"Recusado",w:28,align:"right"},{label:"Conv.",w:W-mx*2-165,align:"right"}];
-      var rowsP=listaRespP.map(function(e){return[e.resp,e.qtd,formatBRL(e.aprovado),formatBRL(e.enviado),formatBRL(e.recusado),(e.qtdNaoRasc>0?Math.round((e.qtdAprovado/e.qtdNaoRasc)*100):0)+"%"];});
-      if(!rowsP.length) rowsP=[["-",0,"","","",""]];
-      drawTable(colsP,rowsP,y);
     }
     // Footer
     var totalPages=doc.getNumberOfPages();
