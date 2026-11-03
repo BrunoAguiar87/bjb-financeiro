@@ -1489,30 +1489,78 @@ overflow-x:hidden;}<!DOCTYPE html>
     if(nums&&nums.length) return nums.map(function(n){return n.replace(/^0+(?=\d)/,"");});
     var k=chaveOrc(s); return k?[k]:[];
   }
-  // Orçamentos citados por uma conta a receber (vínculo interno ou nº digitado)
+  // Índice chave→orçamentos, reaproveitado durante uma mesma operação (limpo no próximo ciclo)
+  var _idxOrc=null, _cacheContaOrc=null;
+  function indiceOrc(){
+    if(_idxOrc) return _idxOrc;
+    _idxOrc={}; _cacheContaOrc={};
+    (state.orcamentos||[]).forEach(function(o){var k=chaveOrc(o.numero||o.id);(_idxOrc[k]=_idxOrc[k]||[]).push(o);});
+    setTimeout(function(){_idxOrc=null;_cacheContaOrc=null;},0);
+    return _idxOrc;
+  }
+  // Orçamentos citados por uma conta a receber (vínculo interno ou nº digitado).
+  // Se dois orçamentos tiverem o mesmo número (ex.: "1972" e "01972"), escolhe o que foi
+  // digitado exatamente igual na conta.
   function orcamentosDaConta(rec){
+    var idx=indiceOrc();
+    var ck=(rec.id||"")+"|"+(rec.orcamentoRef||"")+"|"+(rec.orcamento||"");
+    if(_cacheContaOrc[ck]) return _cacheContaOrc[ck].slice();
     var lista=[];
     if(rec.orcamentoRef){
       var o=state.orcamentos.find(function(x){return x.id===rec.orcamentoRef;});
       if(o) lista.push(o);
     }
-    var chaves=chavesOrcDoTexto(rec.orcamento);
-    if(chaves.length){
-      state.orcamentos.forEach(function(o){
-        if(lista.indexOf(o)===-1&&chaves.indexOf(chaveOrc(o.numero||o.id))!==-1) lista.push(o);
-      });
-    }
-    return lista;
+    var brutos=String(rec.orcamento==null?"":rec.orcamento).match(/\d+/g);
+    var itens=brutos&&brutos.length?brutos.map(function(n){return {k:n.replace(/^0+(?=\d)/,""),raw:n};}):chavesOrcDoTexto(rec.orcamento).map(function(k){return {k:k,raw:k};});
+    itens.forEach(function(it){
+      var cands=idx[it.k]||[];
+      if(!cands.length) return;
+      var esc=cands.length>1?(cands.find(function(o){return String(o.numero||"").replace(/\D/g,"")===it.raw;})||cands[0]):cands[0];
+      if(lista.indexOf(esc)===-1&&!(cands.length>1&&cands.some(function(c){return lista.indexOf(c)!==-1;}))) lista.push(esc);
+    });
+    _cacheContaOrc[ck]=lista;
+    return lista.slice();
+  }
+  // Quantos orçamentos a conta cita no campo Orçamento (cadastrados ou não)
+  function qtdOrcCitados(rec){ return Math.max(chavesOrcDoTexto(rec.orcamento).length,rec.orcamentoRef?1:0); }
+  // A conta a receber cita este orçamento? (vínculo interno ou nº no campo Orçamento)
+  function contaCitaOrcamento(r,orc){
+    if(!orc) return false;
+    if(r.orcamentoRef===orc.id) return true;
+    return !!r.orcamento&&orcamentosDaConta(r).indexOf(orc)!==-1;
   }
   // Parcelas (contas a receber) vinculadas a um projeto/orçamento
   function parcelasDoProjeto(pj,orc){
-    var chave=orc?chaveOrc(orc.numero||orc.id):"";
     return state.receivables.filter(function(r){
-      if(pj&&r.projetoId===pj.id) return true;
-      if(orc&&r.orcamentoRef===orc.id) return true;
-      if(chave&&r.orcamento&&chavesOrcDoTexto(r.orcamento).indexOf(chave)!==-1) return true;
-      return false;
+      return (pj&&r.projetoId===pj.id)||contaCitaOrcamento(r,orc);
     });
+  }
+  // Valor de uma conta que cabe a um orçamento. Se a conta cobre vários orçamentos
+  // ("1888 - 1902 - 1903"), o valor é dividido na proporção do valor de cada orçamento
+  // (partes iguais se algum não tiver valor). Se a conta cita orçamentos que não estão
+  // cadastrados, a parte deste orçamento é limitada ao valor dele.
+  function parteDaContaNoOrcamento(r,orc){
+    if(!orc) return r.valor||0;
+    var valor=Number(r.valor)||0;
+    var orcs=orcamentosDaConta(r);
+    if(orcs.indexOf(orc)===-1) orcs.push(orc);
+    var parte;
+    if(orcs.length<=1) parte=valor;
+    else {
+      var soma=orcs.reduce(function(t,o){return t+(Number(o.valor)||0);},0);
+      var semValor=orcs.some(function(o){return !(Number(o.valor)>0);});
+      parte=(soma<=0||semValor)?valor/orcs.length:valor*(Number(orc.valor)||0)/soma;
+    }
+    if(qtdOrcCitados(r)>orcs.length&&Number(orc.valor)>0) parte=Math.min(parte,Number(orc.valor));
+    return parte;
+  }
+  // Total lançado em Contas a Receber para um orçamento/projeto (rateado quando a conta é conjunta)
+  function valorContasDoOrcamento(orc,pj,soRecebido){
+    if(!orc&&!pj) return 0;
+    return state.receivables.filter(function(r){
+      if(soRecebido&&r.status!=="recebido") return false;
+      return (pj&&r.projetoId===pj.id)||contaCitaOrcamento(r,orc);
+    }).reduce(function(t,r){return t+parteDaContaNoOrcamento(r,orc);},0);
   }
   // Reconciliação geral: projetos "Aguardando Pagamento" cujas parcelas já estão TODAS recebidas
   // passam para "Pago". Corrige recebimentos marcados antes da sincronização existir, parcelas
@@ -4136,7 +4184,7 @@ overflow-x:hidden;}<!DOCTYPE html>
     
     // Verifica duplicata — mesmo número de orçamento já existente em Contas a Receber
     var orcRef=o.numero||o.id;
-    var duplicata=state.receivables.find(function(r){return r.orcamento===orcRef;});
+    var duplicata=state.receivables.find(function(r){return contaCitaOrcamento(r,o);});
     if(duplicata){
       var prosseguir=confirm(
         "⚠ Atenção: o orçamento "+orcRef+" já foi enviado para Contas a Receber.\n\n"+
@@ -4224,7 +4272,7 @@ overflow-x:hidden;}<!DOCTYPE html>
     var totalHr=(pj.horas||[]).reduce(function(s,h){return s+h.quantidade*h.custoHora;},0);
     var custo=custoPayables+totalMat+totalHr;
     var custoPago=custoPagoPayables+totalMat+totalHr;
-    var receitaRealizada=state.receivables.filter(function(r){return r.status==="recebido"&&r.orcamento&&orc&&r.orcamento===orc.numero;}).reduce(function(s,r){return s+r.valor;},0);
+    var receitaRealizada=Math.round(valorContasDoOrcamento(orc||null,pj,true)*100)/100;
     var lucroPrevisto=receitaPrevista-custo;
     var lucroRealizado=receitaRealizada-custoPago;
     var margemPrevista=receitaPrevista>0?((lucroPrevisto/receitaPrevista)*100):0;
@@ -4463,11 +4511,13 @@ overflow-x:hidden;}<!DOCTYPE html>
     var cConcluido=listaCards.filter(function(pj){return pj.status==="concluido";}).length;
     var cPausado=listaCards.filter(function(pj){return pj.status==="pausado";}).length;
     var cCancelado=listaCards.filter(function(pj){return pj.status==="cancelado";}).length;
+    var cPago=listaCards.filter(function(pj){return pj.status==="pago";}).length;
     var periodoLabel=f.mes?(' <span style="font-size:11px;font-weight:400;color:var(--stone-500);">— '+formatMesBR(f.mes)+'</span>'):'';
 
     var cards='<div class="stats-grid" style="margin-bottom:16px;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));">'+
       '<div class="stat-card" style="border-color:#1d6fa4;"><p class="stat-label">Em andamento'+periodoLabel+'</p><p class="stat-value" style="color:#1d6fa4;">'+cAndamento+'</p></div>'+
-      '<div class="stat-card" style="border-color:#3f7d4e;"><p class="stat-label">Concluídos'+periodoLabel+'</p><p class="stat-value" style="color:#3f7d4e;">'+cConcluido+'</p></div>'+
+      '<div class="stat-card" style="border-color:#3f7d4e;"><p class="stat-label">Concluídos (a receber)'+periodoLabel+'</p><p class="stat-value" style="color:#3f7d4e;">'+cConcluido+'</p></div>'+
+      '<div class="stat-card" style="border-color:#15803d;"><p class="stat-label">Pagos'+periodoLabel+'</p><p class="stat-value" style="color:#15803d;">'+cPago+'</p></div>'+
       '<div class="stat-card" style="border-color:#92400e;"><p class="stat-label">Aguardando PC'+periodoLabel+'</p><p class="stat-value" style="color:#92400e;">'+cEsperandoPC+'</p></div>'+
       '<div class="stat-card" style="border-color:#c97a1b;"><p class="stat-label">Pausados'+periodoLabel+'</p><p class="stat-value" style="color:#c97a1b;">'+cPausado+'</p></div>'+
       '<div class="stat-card" style="border-color:#c1440e;"><p class="stat-label">Cancelados'+periodoLabel+'</p><p class="stat-value" style="color:#c1440e;">'+cCancelado+'</p></div>'+
@@ -4995,7 +5045,7 @@ overflow-x:hidden;}<!DOCTYPE html>
     if(f.busca){var b=f.busca.toLowerCase();lista=lista.filter(function(o){return (o.cliente||"").toLowerCase().indexOf(b)!==-1||(o.descricao||"").toLowerCase().indexOf(b)!==-1||(o.numero||"").toLowerCase().indexOf(b)!==-1||(o.nf||"").toLowerCase().indexOf(b)!==-1;});}
     if(f.status==="nota_enviada") lista=lista.filter(function(o){
       var ref=o.numero||o.id;
-      return !!(o.nf)||state.receivables.some(function(r){return r.orcamento===ref;});
+      return !!(o.nf)||state.receivables.some(function(r){return contaCitaOrcamento(r,o);});
     });
     else if(f.status) lista=lista.filter(function(o){return o.status===f.status;});
     if(f.responsavel) lista=lista.filter(function(o){return o.responsavel===f.responsavel;});
@@ -5011,7 +5061,7 @@ overflow-x:hidden;}<!DOCTYPE html>
         var _hoverSub='onmouseover="this.style.background=\''+hvC+'\';var p=this.previousElementSibling;if(p)p.style.background=\''+hvC+'\'" onmouseout="this.style.background=\''+bgC+'\';var p=this.previousElementSibling;if(p)p.style.background=\''+bgC+'\'"';
         var podeAvancar=o.status==="rascunho"||o.status==="enviado";
         var orcRef=o.numero||o.id;
-        var jaEnviado=state.receivables.some(function(r){return r.orcamento===orcRef;});
+        var jaEnviado=state.receivables.some(function(r){return contaCitaOrcamento(r,o);});
         // Alerta sem resposta: enviado há mais de DIAS_ALERTA_ORC dias
         var diasSemResposta=0;
         if(o.status==="enviado"&&o.dataEnvio){
@@ -6337,7 +6387,7 @@ overflow-x:hidden;}<!DOCTYPE html>
     var receitaCarteira=osCarteira.reduce(function(s,pj){
       var orc=state.orcamentos.find(function(o){return o.id===pj.orcamentoRef;});
       if(!orc) return s;
-      var faturado=state.receivables.filter(function(r){return r.orcamento&&r.orcamento===orc.numero;}).reduce(function(t,r){return t+(r.valor||0);},0);
+      var faturado=valorContasDoOrcamento(orc,pj,false);
       return s+Math.max((orc.valor||0)-faturado,0);
     },0);
     var receitaAtivas=osAtivas.reduce(function(s,pj){return s+getProjetoStats(pj).receitaPrevista;},0);
