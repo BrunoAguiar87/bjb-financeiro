@@ -132,6 +132,16 @@ overflow-x:hidden;}<!DOCTYPE html>
   .dre-tbl tr.dre-item td:first-child{padding-left:32px;}
   .dre-tbl tr.dre-res td{background:#fef9e7;font-weight:700;color:var(--navy);border-top:1px solid var(--amber-light);}
   .dre-tbl tr.dre-final td{background:#ecfdf3;font-weight:800;color:#166534;border-top:2px solid #15803d;border-bottom:2px solid #15803d;font-size:14px;}
+  .dre-regras{margin-top:14px;border:1px solid var(--stone-200);border-radius:8px;background:var(--stone-50);}
+  .dre-regras summary{cursor:pointer;padding:10px 14px;font-size:13px;font-weight:600;color:var(--navy);list-style:none;}
+  .dre-regras summary::-webkit-details-marker{display:none;}
+  .dre-regras summary::before{content:"▸ ";color:var(--amber);}
+  .dre-regras[open] summary::before{content:"▾ ";}
+  .dre-regras-corpo{padding:0 16px 14px;font-size:12.5px;color:#334155;line-height:1.55;}
+  .dre-regras-corpo h4{font-size:12.5px;color:var(--navy);margin:14px 0 4px;text-transform:uppercase;letter-spacing:.03em;}
+  .dre-regras-corpo ul{margin:0;padding-left:18px;}
+  .dre-regras-corpo li{margin:2px 0;}
+  .dre-regras-corpo .atual{background:#fef9e7;border-left:3px solid var(--amber);padding:2px 6px;}
   .dre-tbl tr.dre-final.neg td{background:#fef2f2;color:#b91c1c;border-color:#b91c1c;}
   /* Relatório comercial */
   .com-grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:16px;}
@@ -3032,6 +3042,57 @@ overflow-x:hidden;}<!DOCTYPE html>
     });
     return {mes:mes,ant:ant,acumDe:acum[0],regime:regime,dA:dA,dP:dP,dY:dY,linhas:linhas};
   }
+  // ── Regras de apuração (notas explicativas) — fonte única para a tela e o PDF ──
+  function dreRegras(regime){
+    function lst(a){return a.join(", ");}
+    var G=DRE_GRUPOS;
+    return [
+      {t:"1. De onde vêm os números",i:[
+        "As receitas vêm da aba Contas a Receber e os custos e despesas da aba Contas a Pagar. O DRE não usa nenhuma outra fonte: o que não estiver lançado nessas abas não aparece aqui.",
+        "Cada conta a pagar entra na linha do DRE de acordo com a categoria escolhida no lançamento. Uma categoria errada no lançamento leva o valor para a linha errada.",
+        "Este é um demonstrativo gerencial, para acompanhar o negócio. Ele não substitui o DRE oficial feito pela contabilidade."
+      ]},
+      {t:"2. Regime de apuração (quando cada valor entra no mês)",i:[
+        {txt:"Competência: a receita entra no mês de vencimento da conta a receber e a despesa no mês de vencimento da conta a pagar, tenha sido paga ou não. Mostra o que a empresa faturou e o que ela deve no mês.",atual:regime!=="caixa"},
+        {txt:"Caixa: entra apenas o que foi efetivamente recebido ou pago, no mês da data de recebimento ou de pagamento (se essa data não foi registrada, usa-se o vencimento). Mostra o dinheiro que entrou e saiu.",atual:regime==="caixa"},
+        "Os dois regimes dão resultados diferentes no mesmo mês. Isso é normal: a diferença é o que ficou a receber ou a pagar."
+      ]},
+      {t:"3. Como cada linha é calculada",i:[
+        "Receita operacional bruta: soma das contas a receber do período (prestação de serviços de caldeiraria).",
+        "(-) Deduções da receita bruta: "+lst(G.deducoes)+".",
+        "(=) Receita operacional líquida: receita bruta menos as deduções. É a base de todos os percentuais (AV% e margens).",
+        "(-) Custo dos serviços prestados (CSP): gastos ligados diretamente à execução dos serviços — "+lst(G.custos)+".",
+        "(=) Lucro bruto: receita líquida menos o CSP.",
+        "(-) Despesas operacionais: gastos para manter a empresa funcionando — "+lst(G.despesas)+". Contas sem categoria ou com categoria não reconhecida entram em \"Outros\".",
+        "(=) Resultado operacional (EBITDA): lucro bruto menos as despesas operacionais.",
+        "(-) Investimentos em equipamentos (CAPEX): "+lst(G.investimentos)+".",
+        "(=) Resultado líquido do período: resultado operacional menos os investimentos. Positivo = sobrou dinheiro; negativo (entre parênteses) = prejuízo no período."
+      ]},
+      {t:"4. Como ler as colunas e indicadores",i:[
+        "AV% (análise vertical): quanto cada linha representa da receita líquida. Exemplo: Mão de obra com AV% de 30% significa que 30 centavos de cada R$ 1,00 de receita líquida foram para mão de obra.",
+        "AH% (análise horizontal): variação em relação ao mês anterior. Nas linhas de custo e despesa, AH% positivo significa que o gasto aumentou. A cor indica o efeito no resultado: verde melhorou, vermelho piorou.",
+        "Acumulado: soma de janeiro até o mês selecionado, do mesmo ano.",
+        "Margem bruta, margem EBITDA e margem líquida: lucro bruto, resultado operacional e resultado líquido divididos pela receita líquida.",
+        "Valores entre parênteses são negativos. Linhas sem valor em nenhuma coluna ficam ocultas."
+      ]},
+      {t:"5. Diferenças em relação à contabilidade oficial",i:[
+        "Todos os impostos lançados em \"Impostos e taxas\" são tratados como dedução da receita. Na contabilidade oficial, IRPJ e CSLL aparecem separados, no final do DRE.",
+        "Compra de equipamento é descontada inteira no mês da compra (CAPEX). Na contabilidade oficial ela vira patrimônio e é descontada aos poucos, por depreciação.",
+        "Não há linha separada para resultado financeiro (juros, tarifas bancárias, multas). Se esses valores forem lançados em \"Outros\", entram nas despesas operacionais e reduzem o EBITDA.",
+        "No regime de competência, a data usada é o vencimento da conta, não a data de emissão da nota fiscal."
+      ]}
+    ];
+  }
+  function dreRegrasHTML(regime){
+    return '<details class="dre-regras"><summary>Como ler este DRE — regras de apuração</summary><div class="dre-regras-corpo">'+
+      dreRegras(regime).map(function(sec){
+        return '<h4>'+escapeHTML(sec.t)+'</h4><ul>'+sec.i.map(function(it){
+          var txt=typeof it==="string"?it:it.txt, atual=typeof it==="object"&&it.atual;
+          return '<li'+(atual?' class="atual"':'')+'>'+escapeHTML(txt)+(atual?' <strong>(regime usado neste DRE)</strong>':'')+'</li>';
+        }).join("")+'</ul>';
+      }).join("")+
+    '</div></details>';
+  }
   function drePct(v,casas){ return v===null||!isFinite(v)?"—":(v.toFixed(casas===undefined?1:casas).replace(".",",")+"%"); }
   function dreNum(v){ return v<0?"("+formatBRL(-v)+")":formatBRL(v); }
 
@@ -3087,6 +3148,7 @@ overflow-x:hidden;}<!DOCTYPE html>
       '</tr></thead><tbody>'+rows+'</tbody></table></div>'+
       (notaRec?'<p style="font-size:11px;color:var(--stone-500);margin:8px 0 0;">'+notaRec+'</p>':'')+
       '<p style="font-size:11px;color:var(--stone-500);margin:4px 0 0;">AV% = análise vertical (participação na receita líquida) · AH% = análise horizontal (variação vs. mês anterior) · valores entre parênteses são negativos.</p>'+
+      dreRegrasHTML(regime)+
     '</div>';
   }
 
@@ -3174,7 +3236,7 @@ overflow-x:hidden;}<!DOCTYPE html>
     if(regime==="competencia"&&dA.bruta>0) notas.push("Do faturamento do mês ("+dA.qtdNotas+" lançamento(s)), "+formatBRL(dA.recebidoComp)+" já foi recebido e "+formatBRL(dA.bruta-dA.recebidoComp)+" permanece em aberto.");
     notas.push(regime==="caixa"?"Regime de caixa: receitas e despesas efetivamente recebidas/pagas no período, pela data de recebimento/pagamento.":"Regime de competência: receitas e despesas lançadas com vencimento no período, independentemente do pagamento.");
     notas.push("AV% = participação sobre a receita operacional líquida. AH% = variação em relação ao mês anterior. Valores entre parênteses são negativos.");
-    notas.push("Classificação: Deduções = Impostos e taxas; CSP = Materiais e insumos, Mão de obra, Combustível; Despesas operacionais = Aluguel e utilidades, Manutenção de equipamentos, Refeição, Outros; CAPEX = Compra de equipamento.");
+    notas.push("As regras completas de apuração e leitura deste DRE estão no anexo \"Notas explicativas\", ao final do documento.");
     quebra(8+notas.length*8);
     doc.setFontSize(7.5); doc.setFont("helvetica","bold"); doc.setTextColor(30,41,59);
     doc.text("NOTAS",mx,y+3); y+=6;
@@ -3212,6 +3274,29 @@ overflow-x:hidden;}<!DOCTYPE html>
     doc.setFontSize(7.5); doc.setFont("helvetica","normal"); doc.setTextColor(71,85,105);
     doc.text("Responsável — BJB Caldeiraria Industrial",mx+40,y+4,{align:"center"});
     doc.text("Contador(a) responsável",W-mx-40,y+4,{align:"center"});
+    // ── Anexo: notas explicativas (regras de apuração) ──
+    doc.addPage(); y=cabecalho(true);
+    doc.setFontSize(11); doc.setFont("helvetica","bold"); doc.setTextColor(30,41,59);
+    doc.text("NOTAS EXPLICATIVAS — REGRAS DE APURAÇÃO DO DRE",mx,y+2); y+=5;
+    doc.setFontSize(7.5); doc.setFont("helvetica","italic"); doc.setTextColor(100,116,139);
+    doc.text("Como os valores deste demonstrativo são obtidos e como interpretá-los.",mx,y+2); y+=7;
+    dreRegras(regime).forEach(function(sec){
+      quebra(14);
+      doc.setFillColor(241,245,249); doc.rect(mx,y,W-mx*2,6.5,"F");
+      doc.setFontSize(8.2); doc.setFont("helvetica","bold"); doc.setTextColor(30,41,59);
+      doc.text(sec.t.toUpperCase(),mx+2,y+4.4); y+=9;
+      sec.i.forEach(function(it){
+        var txt=typeof it==="string"?it:it.txt, atual=typeof it==="object"&&it.atual;
+        if(atual) txt+=" (regime usado neste DRE)";
+        doc.setFontSize(7.8); doc.setFont("helvetica",atual?"bold":"normal"); doc.setTextColor(51,65,85);
+        var ls=doc.splitTextToSize(txt,W-mx*2-8), h=ls.length*3.6;
+        quebra(h+1.5);
+        if(atual){ doc.setFillColor(254,249,231); doc.rect(mx+2,y-2.8,W-mx*2-2,h+0.8,"F"); doc.setFillColor(201,122,27); doc.rect(mx+2,y-2.8,0.8,h+0.8,"F"); }
+        doc.text("•",mx+4,y); doc.text(ls,mx+7,y);
+        y+=h+1.5;
+      });
+      y+=2;
+    });
     // ── Rodapé ──
     var totalPg=doc.getNumberOfPages();
     for(var pg=1;pg<=totalPg;pg++){
