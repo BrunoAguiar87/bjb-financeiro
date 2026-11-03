@@ -1474,21 +1474,49 @@ overflow-x:hidden;}<!DOCTYPE html>
     });
     saveState();render();
   }
-  // Normaliza nº de orçamento para comparação ("ORC-0123 " == "orc 0123")
-  function normNumOrc(v){ return String(v==null?"":v).toUpperCase().replace(/[^A-Z0-9]/g,""); }
+  // Nº de orçamento → chave de comparação. Usa só os dígitos ("ORC-0123" == "orc 123");
+  // se o número não tiver dígitos, usa letras+números.
+  function chaveOrc(v){
+    var s=String(v==null?"":v);
+    var d=s.replace(/\D/g,"").replace(/^0+(?=\d)/,"");
+    return d||s.toUpperCase().replace(/[^A-Z0-9]/g,"");
+  }
+  // Campo "Orçamento" de uma conta a receber pode citar vários orçamentos ("1888 - 1902 - 1903",
+  // "ORC-2195 e ORC-2196"). Devolve as chaves de todos eles.
+  function chavesOrcDoTexto(v){
+    var s=String(v==null?"":v);
+    var nums=s.match(/\d+/g);
+    if(nums&&nums.length) return nums.map(function(n){return n.replace(/^0+(?=\d)/,"");});
+    var k=chaveOrc(s); return k?[k]:[];
+  }
+  // Orçamentos citados por uma conta a receber (vínculo interno ou nº digitado)
+  function orcamentosDaConta(rec){
+    var lista=[];
+    if(rec.orcamentoRef){
+      var o=state.orcamentos.find(function(x){return x.id===rec.orcamentoRef;});
+      if(o) lista.push(o);
+    }
+    var chaves=chavesOrcDoTexto(rec.orcamento);
+    if(chaves.length){
+      state.orcamentos.forEach(function(o){
+        if(lista.indexOf(o)===-1&&chaves.indexOf(chaveOrc(o.numero||o.id))!==-1) lista.push(o);
+      });
+    }
+    return lista;
+  }
   // Parcelas (contas a receber) vinculadas a um projeto/orçamento
   function parcelasDoProjeto(pj,orc){
-    var numOrc=orc?normNumOrc(orc.numero||orc.id):"";
+    var chave=orc?chaveOrc(orc.numero||orc.id):"";
     return state.receivables.filter(function(r){
       if(pj&&r.projetoId===pj.id) return true;
       if(orc&&r.orcamentoRef===orc.id) return true;
-      if(numOrc&&r.orcamento&&normNumOrc(r.orcamento)===numOrc) return true;
+      if(chave&&r.orcamento&&chavesOrcDoTexto(r.orcamento).indexOf(chave)!==-1) return true;
       return false;
     });
   }
   // Reconciliação geral: projetos "Aguardando Pagamento" cujas parcelas já estão TODAS recebidas
   // passam para "Pago". Corrige recebimentos marcados antes da sincronização existir, parcelas
-  // editadas/excluídas depois e nº de orçamento digitado com formato diferente.
+  // editadas/excluídas depois, nº de orçamento em formato diferente e contas que cobrem vários orçamentos.
   function reconciliarStatusFinanceiro(){
     var mudou=false;
     (state.projetos||[]).forEach(function(pj){
@@ -1504,30 +1532,37 @@ overflow-x:hidden;}<!DOCTYPE html>
     });
     return mudou;
   }
-  function sincronizarStatusFinanceiro(rec, novoStatus){
-    // novoStatus: "pago" | "aguardando_pagamento"
-    // Localiza o orçamento: pelo vínculo interno (orcamentoRef) ou, se não houver, pelo nº do orçamento
-    var orcSync=null;
-    if(rec.orcamentoRef) orcSync=state.orcamentos.find(function(o){return o.id===rec.orcamentoRef;})||null;
-    if(!orcSync&&rec.orcamento){
-      var numRec=normNumOrc(rec.orcamento);
-      if(numRec) orcSync=state.orcamentos.find(function(o){return normNumOrc(o.numero||o.id)===numRec;})||null;
+  function sincronizarStatusFinanceiro(rec, statusPedido){
+    // statusPedido: "pago" | "aguardando_pagamento"
+    // Uma conta pode cobrir vários orçamentos/projetos — sincroniza cada um.
+    var alvos=[];
+    function addAlvo(pj,orc){
+      if(!pj&&!orc) return;
+      if(alvos.some(function(a){return (pj&&a.pj===pj)||(orc&&a.orc===orc);})) return;
+      alvos.push({pj:pj,orc:orc});
     }
-    var pjSync=null;
-    if(rec.projetoId) pjSync=state.projetos.find(function(p){return p.id===rec.projetoId;})||null;
-    if(!pjSync&&orcSync) pjSync=state.projetos.find(function(p){return p.orcamentoRef===orcSync.id;})||null;
-    // Só marca como Pago quando TODAS as parcelas desse orçamento/projeto estiverem recebidas
-    if(novoStatus==="pago"){
-      var parcelas=parcelasDoProjeto(pjSync,orcSync);
-      if(!parcelas.some(function(r){return r.id===rec.id;})) parcelas.push(rec);
-      if(parcelas.some(function(r){return r.status!=="recebido";})) novoStatus="aguardando_pagamento";
+    if(rec.projetoId){
+      var pjD=state.projetos.find(function(p){return p.id===rec.projetoId;})||null;
+      if(pjD) addAlvo(pjD,pjD.orcamentoRef?state.orcamentos.find(function(o){return o.id===pjD.orcamentoRef;})||null:null);
     }
-    if(pjSync){
-      pjSync.statusFinanceiro=novoStatus;
-      if(novoStatus==="pago") pjSync.status="pago";
-      else if(pjSync.status==="pago") pjSync.status="concluido";
-    }
-    if(orcSync) orcSync.statusFinanceiro=novoStatus;
+    orcamentosDaConta(rec).forEach(function(o){
+      addAlvo(state.projetos.find(function(p){return p.orcamentoRef===o.id;})||null,o);
+    });
+    alvos.forEach(function(a){
+      var novoStatus=statusPedido;
+      // Só marca como Pago quando TODAS as parcelas desse orçamento/projeto estiverem recebidas
+      if(novoStatus==="pago"){
+        var parcelas=parcelasDoProjeto(a.pj,a.orc);
+        if(!parcelas.some(function(r){return r.id===rec.id;})) parcelas.push(rec);
+        if(parcelas.some(function(r){return r.status!=="recebido";})) novoStatus="aguardando_pagamento";
+      }
+      if(a.pj){
+        a.pj.statusFinanceiro=novoStatus;
+        if(novoStatus==="pago") a.pj.status="pago";
+        else if(a.pj.status==="pago") a.pj.status="concluido";
+      }
+      if(a.orc) a.orc.statusFinanceiro=novoStatus;
+    });
   }
   function toggleReceivable(id){
     var recUpdated=null;
