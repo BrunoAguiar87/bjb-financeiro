@@ -114,6 +114,25 @@ overflow-x:hidden;}<!DOCTYPE html>
   .icon-btn{background:none;border:none;color:var(--stone-500);padding:4px;border-radius:4px;transition:color .15s,background .15s;}
   .icon-btn:hover{color:var(--red);background:#fdecea;}
 
+  /* DRE */
+  .dre-inds{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px;margin-bottom:12px;}
+  .dre-ind{background:var(--stone-50);border:1px solid var(--stone-200);border-radius:8px;padding:10px 12px;}
+  .dre-ind-rot{font-size:11px;color:var(--stone-500);margin:0 0 2px;text-transform:uppercase;letter-spacing:.04em;}
+  .dre-ind-val{font-size:18px;font-weight:700;font-family:'JetBrains Mono',monospace;margin:0;}
+  .dre-ind-sub{font-size:11px;color:var(--stone-500);margin:2px 0 0;}
+  .dre-tbl{font-size:13px;min-width:720px;}
+  .dre-tbl th,.dre-tbl td{padding:6px 10px;white-space:nowrap;}
+  .dre-tbl td.num{font-family:'JetBrains Mono',monospace;}
+  .dre-tbl td.dre-pct{color:var(--stone-500);font-size:12px;}
+  .dre-tbl tbody tr:nth-child(even){background:transparent;}
+  .dre-tbl tr.dre-sub td{background:var(--stone-100);font-weight:700;color:var(--navy);}
+  .dre-tbl tr.dre-grp td{font-weight:600;color:var(--navy);padding-left:16px;}
+  .dre-tbl tr.dre-grp td.num,.dre-tbl tr.dre-sub td.num,.dre-tbl tr.dre-res td.num,.dre-tbl tr.dre-final td.num{padding-left:10px;}
+  .dre-tbl tr.dre-item td{color:#475569;font-size:12px;}
+  .dre-tbl tr.dre-item td:first-child{padding-left:32px;}
+  .dre-tbl tr.dre-res td{background:#fef9e7;font-weight:700;color:var(--navy);border-top:1px solid var(--amber-light);}
+  .dre-tbl tr.dre-final td{background:#ecfdf3;font-weight:800;color:#166534;border-top:2px solid #15803d;border-bottom:2px solid #15803d;font-size:14px;}
+  .dre-tbl tr.dre-final.neg td{background:#fef2f2;color:#b91c1c;border-color:#b91c1c;}
   /* Tables */
   .table-card{padding:0;overflow:auto;}
   table{width:100%;border-collapse:collapse;font-size:14px;}
@@ -766,7 +785,8 @@ overflow-x:hidden;}<!DOCTYPE html>
       projetos:{ busca:"", status:"", mes:todayISO().slice(0,7) },
       relatorios:{ mesClientes:"", mesCategorias:"", mesResultado:"", mesOrcEmpresa:"", mesOrcResponsavel:"", mesComercial:"" },
       resumo:{ mes: todayISO().slice(0,7) },
-      dreMes: todayISO().slice(0,7)
+      dreMes: todayISO().slice(0,7),
+      dreRegime: "competencia"
     },
     // ── usuários ──
     usuarios:{},          // {email: {nome, nivel}}
@@ -2801,164 +2821,270 @@ overflow-x:hidden;}<!DOCTYPE html>
     return {recBruta:recBruta,recebido:recebido,despTotal:despTotal,despPago:despPago,resultado:resultado};
   }
 
+  // ── DRE detalhado (padrão contábil) ─────────────────────
+  // Classificação das categorias de despesa nas linhas do DRE
+  var DRE_GRUPOS={
+    deducoes:["Impostos e taxas"],
+    custos:["Materiais e insumos","Mão de obra","Combustível"],
+    despesas:["Aluguel e utilidades","Manutenção de equipamentos","Refeição","Outros"],
+    investimentos:["Compra de equipamento"]
+  };
+  function dreMesDe(item,tipo,regime){
+    var d;
+    if(regime==="caixa") d=tipo==="rec"?(item.dataRecebimento||item.vencimento):(item.dataPagamento||item.vencimento);
+    else d=item.vencimento;
+    return (d||"").slice(0,7);
+  }
+  function calcDREDetalhado(meses,regime){
+    var set={}; meses.forEach(function(m){set[m]=true;});
+    var recs=state.receivables.filter(function(r){
+      if(regime==="caixa"&&r.status!=="recebido") return false;
+      return !!set[dreMesDe(r,"rec",regime)];
+    });
+    var pags=state.payables.filter(function(p){
+      if(regime==="caixa"&&p.status!=="pago") return false;
+      return !!set[dreMesDe(p,"pag",regime)];
+    });
+    var cat={}; CATEGORIAS.forEach(function(c){cat[c]=0;});
+    pags.forEach(function(p){
+      var c=(p.categoria&&cat.hasOwnProperty(p.categoria))?p.categoria:"Outros";
+      cat[c]+=(Number(p.valor)||0);
+    });
+    function soma(lista){return lista.reduce(function(s,c){return s+(cat[c]||0);},0);}
+    var bruta=recs.reduce(function(s,r){return s+(Number(r.valor)||0);},0);
+    var recebidoComp=recs.filter(function(r){return r.status==="recebido";}).reduce(function(s,r){return s+(Number(r.valor)||0);},0);
+    var ded=soma(DRE_GRUPOS.deducoes), liq=bruta-ded;
+    var csp=soma(DRE_GRUPOS.custos), lucroBruto=liq-csp;
+    var desp=soma(DRE_GRUPOS.despesas), operacional=lucroBruto-desp;
+    var inv=soma(DRE_GRUPOS.investimentos), liquido=operacional-inv;
+    return {cat:cat,bruta:bruta,recebidoComp:recebidoComp,qtdNotas:recs.length,ded:ded,liq:liq,csp:csp,lucroBruto:lucroBruto,desp:desp,operacional:operacional,inv:inv,liquido:liquido};
+  }
+  // Estrutura de linhas (mesma ordem para todas as colunas)
+  function dreEstrutura(){
+    var L=[];
+    function itens(grupo,sinal){ DRE_GRUPOS[grupo].forEach(function(c){ L.push({t:"item",r:c,f:function(d){return sinal*(d.cat[c]||0);}}); }); }
+    L.push({t:"sub",r:"RECEITA OPERACIONAL BRUTA",f:function(d){return d.bruta;}});
+    L.push({t:"item",r:"Prestação de serviços de caldeiraria",f:function(d){return d.bruta;},sempre:true});
+    L.push({t:"grp",r:"(-) Deduções da receita bruta",f:function(d){return -d.ded;}});
+    itens("deducoes",-1);
+    L.push({t:"res",r:"(=) RECEITA OPERACIONAL LÍQUIDA",f:function(d){return d.liq;}});
+    L.push({t:"grp",r:"(-) Custo dos serviços prestados (CSP)",f:function(d){return -d.csp;}});
+    itens("custos",-1);
+    L.push({t:"res",r:"(=) LUCRO BRUTO",f:function(d){return d.lucroBruto;}});
+    L.push({t:"grp",r:"(-) Despesas operacionais",f:function(d){return -d.desp;}});
+    itens("despesas",-1);
+    L.push({t:"res",r:"(=) RESULTADO OPERACIONAL (EBITDA)",f:function(d){return d.operacional;}});
+    L.push({t:"grp",r:"(-) Investimentos em equipamentos (CAPEX)",f:function(d){return -d.inv;}});
+    itens("investimentos",-1);
+    L.push({t:"final",r:"(=) RESULTADO LÍQUIDO DO PERÍODO",f:function(d){return d.liquido;}});
+    return L;
+  }
+  function dreDados(mes,regime){
+    var ano=mes.slice(0,4), mm=parseInt(mes.slice(5,7),10), acum=[];
+    for(var i=1;i<=mm;i++) acum.push(ano+"-"+String(i).padStart(2,"0"));
+    var ant=mesAnterior(mes);
+    var dA=calcDREDetalhado([mes],regime), dP=calcDREDetalhado([ant],regime), dY=calcDREDetalhado(acum,regime);
+    var linhas=dreEstrutura().map(function(l){
+      var vA=l.f(dA), vP=l.f(dP), vY=l.f(dY);
+      var av=dA.liq!==0?(vA/dA.liq*100):null;
+      var avY=dY.liq!==0?(vY/dY.liq*100):null;
+      var custo=(l.t==="grp"||(l.t==="item"&&!l.sempre));
+      // custos/despesas: variação do valor gasto (queda = negativo); demais linhas: variação do resultado
+      var ah=vP!==0?((custo?(Math.abs(vA)-Math.abs(vP)):(vA-vP))/Math.abs(vP)*100):null;
+      return {t:l.t,r:l.r,vA:vA,vP:vP,vY:vY,av:av,avY:avY,ah:ah,oculta:(l.t==="item"&&!l.sempre&&vA===0&&vP===0&&vY===0)};
+    });
+    return {mes:mes,ant:ant,acumDe:acum[0],regime:regime,dA:dA,dP:dP,dY:dY,linhas:linhas};
+  }
+  function drePct(v,casas){ return v===null||!isFinite(v)?"—":(v.toFixed(casas===undefined?1:casas).replace(".",",")+"%"); }
+  function dreNum(v){ return v<0?"("+formatBRL(-v)+")":formatBRL(v); }
+
   function renderDRE(){
     var mes=state.filtros.dreMes||todayISO().slice(0,7);
-    var dre=calcDRE(mes);
-    var pos=dre.resultado>=0;
-    var pct=dre.recebido>0?Math.round((dre.despPago/dre.recebido)*100):0;
+    var regime=state.filtros.dreRegime||"competencia";
+    var D=dreDados(mes,regime), dA=D.dA;
+    function mg(v,base){return base>0?v/base*100:null;}
+    function ind(rot,val,sub,cor){
+      return '<div class="dre-ind"><p class="dre-ind-rot">'+rot+'</p><p class="dre-ind-val" style="color:'+cor+';">'+val+'</p><p class="dre-ind-sub">'+sub+'</p></div>';
+    }
+    function cor(v){return v===null?"var(--stone-500)":v>=0?"var(--green)":"var(--red)";}
+    var mB=mg(dA.lucroBruto,dA.liq), mO=mg(dA.operacional,dA.liq), mL=mg(dA.liquido,dA.liq);
+    var rows=D.linhas.filter(function(l){return !l.oculta;}).map(function(l){
+      var ahCor=(l.ah===null||l.t==="item")?"":((l.vA-l.vP)>=0?"color:var(--green);":"color:var(--red);");
+      return '<tr class="dre-'+l.t+(l.t==="final"&&l.vA<0?" neg":"")+'">'+
+        '<td>'+escapeHTML(l.r)+'</td>'+
+        '<td class="num">'+dreNum(l.vA)+'</td>'+
+        '<td class="num dre-pct">'+drePct(l.av)+'</td>'+
+        '<td class="num">'+dreNum(l.vP)+'</td>'+
+        '<td class="num dre-pct" style="'+ahCor+'">'+(l.ah===null?"—":(l.ah>=0?"+":"")+drePct(l.ah))+'</td>'+
+        '<td class="num">'+dreNum(l.vY)+'</td>'+
+        '<td class="num dre-pct">'+drePct(l.avY)+'</td>'+
+      '</tr>';
+    }).join("");
+    var notaRec=regime==="competencia"&&dA.bruta>0?
+      'Do faturamento do mês, '+formatBRL(dA.recebidoComp)+' ('+drePct(dA.recebidoComp/dA.bruta*100,0)+') já foi recebido; '+formatBRL(dA.bruta-dA.recebidoComp)+' ainda em aberto.':
+      (regime==="caixa"?'Regime de caixa: considera apenas o que foi efetivamente recebido e pago no mês (pela data de recebimento/pagamento).':'');
     return '<div class="card">'+
-      '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;">'+
-        '<p class="card-title" style="margin:0;">'+icon("chart",15)+' DRE — '+formatMesBR(mes)+'</p>'+
-        '<div style="display:flex;gap:6px;align-items:center;">'+
+      '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;flex-wrap:wrap;gap:8px;">'+
+        '<div><p class="card-title" style="margin:0;">'+icon("chart",15)+' Demonstração do Resultado do Exercício (DRE) — '+formatMesBR(mes)+'</p>'+
+        '<p style="font-size:11px;color:var(--stone-500);margin:2px 0 0;">Regime de '+(regime==="caixa"?"caixa":"competência")+' · valores em R$ · AV% sobre a receita líquida</p></div>'+
+        '<div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">'+
+          '<select id="dre-regime-sel" style="border:1px solid var(--stone-300);border-radius:6px;padding:5px 8px;font-size:13px;">'+
+            '<option value="competencia"'+(regime==="competencia"?" selected":"")+'>Competência</option>'+
+            '<option value="caixa"'+(regime==="caixa"?" selected":"")+'>Caixa</option>'+
+          '</select>'+
           '<input type="month" id="dre-mes-sel" value="'+mes+'" style="border:1px solid var(--stone-300);border-radius:6px;padding:5px 8px;font-size:13px;"/>'+
           '<button class="btn-secondary" style="font-size:12px;padding:5px 10px;" data-action="exportar-dre-pdf" data-mes="'+mes+'">'+icon("download",13)+' Baixar PDF</button>'+
         '</div>'+
       '</div>'+
-      '<div class="grid-3-auto" style="margin-bottom:12px;">'+
-        '<div style="background:#f0fdf4;border-radius:8px;padding:12px;border-left:3px solid var(--green);">'+
-          '<p style="font-size:11px;color:var(--stone-500);margin:0 0 2px;text-transform:uppercase;letter-spacing:.04em;">Faturamento bruto</p>'+
-          '<p style="font-size:18px;font-weight:600;font-family:monospace;color:var(--navy);margin:0;">'+formatBRL(dre.recBruta)+'</p>'+
-          '<p style="font-size:11px;color:var(--stone-500);margin:2px 0 0;">'+formatBRL(dre.recebido)+' recebido</p>'+
-        '</div>'+
-        '<div style="background:#fff5f5;border-radius:8px;padding:12px;border-left:3px solid var(--red);">'+
-          '<p style="font-size:11px;color:var(--stone-500);margin:0 0 2px;text-transform:uppercase;letter-spacing:.04em;">Despesas totais</p>'+
-          '<p style="font-size:18px;font-weight:600;font-family:monospace;color:var(--navy);margin:0;">'+formatBRL(dre.despTotal)+'</p>'+
-          '<p style="font-size:11px;color:var(--stone-500);margin:2px 0 0;">'+formatBRL(dre.despPago)+' pago · '+pct+'% da receita</p>'+
-        '</div>'+
-        '<div style="background:'+(pos?"#f0fdf4":"#fff5f5")+';border-radius:8px;padding:12px;border-left:3px solid '+(pos?"var(--green)":"var(--red)")+';">'+
-          '<p style="font-size:11px;color:var(--stone-500);margin:0 0 2px;text-transform:uppercase;letter-spacing:.04em;">Resultado líquido</p>'+
-          '<p style="font-size:18px;font-weight:700;font-family:monospace;color:'+(pos?"var(--green)":"var(--red)")+';margin:0;">'+(pos?"+":"")+formatBRL(dre.resultado)+'</p>'+
-          '<p style="font-size:11px;color:var(--stone-500);margin:2px 0 0;">(realizado no mês)</p>'+
-        '</div>'+
+      '<div class="dre-inds">'+
+        ind("Receita líquida",formatBRL(dA.liq),"bruta "+formatBRL(dA.bruta),"var(--navy)")+
+        ind("Margem bruta",drePct(mB),"lucro bruto "+formatBRL(dA.lucroBruto),cor(mB))+
+        ind("Margem EBITDA",drePct(mO),"resultado operacional",cor(mO))+
+        ind("Margem líquida",drePct(mL),"resultado "+formatBRL(dA.liquido),cor(mL))+
       '</div>'+
+      '<div style="overflow-x:auto;">'+
+      '<table class="dre-tbl"><thead><tr>'+
+        '<th>Descrição</th><th class="num">'+formatMesBR(mes)+'</th><th class="num">AV%</th>'+
+        '<th class="num">'+formatMesBR(D.ant)+'</th><th class="num">AH%</th>'+
+        '<th class="num">Acum. '+formatMesBR(D.acumDe).slice(0,3)+'–'+formatMesBR(mes)+'</th><th class="num">AV%</th>'+
+      '</tr></thead><tbody>'+rows+'</tbody></table></div>'+
+      (notaRec?'<p style="font-size:11px;color:var(--stone-500);margin:8px 0 0;">'+notaRec+'</p>':'')+
+      '<p style="font-size:11px;color:var(--stone-500);margin:4px 0 0;">AV% = análise vertical (participação na receita líquida) · AH% = análise horizontal (variação vs. mês anterior) · valores entre parênteses são negativos.</p>'+
     '</div>';
   }
 
   function exportarDREPDF(mes){
     var jspdf=window.jspdf&&window.jspdf.jsPDF;
     if(!jspdf){alert("jsPDF ainda carregando. Tente novamente em instantes.");return;}
-    var dre=calcDRE(mes);
-    var bd=categoriaBreakdown();
-    // categoria breakdown filtrada pelo mês
-    var catMes={};
-    CATEGORIAS.forEach(function(c){catMes[c]=0;});
-    state.payables.filter(function(p){return (p.vencimento||"").slice(0,7)===mes&&p.status==="pago";}).forEach(function(p){
-      if(p.categoria&&catMes.hasOwnProperty(p.categoria)) catMes[p.categoria]+=p.valor;
-    });
+    var regime=state.filtros.dreRegime||"competencia";
+    var D=dreDados(mes,regime), dA=D.dA;
     var doc=new jspdf({orientation:"portrait",unit:"mm",format:"a4"});
-    var W=210,mx=20,y=0;
-    // ── Cabeçalho ──
-    doc.setFillColor(30,41,59);
-    doc.rect(0,0,W,35,"F");
-    doc.setTextColor(245,196,80);
-    doc.setFontSize(18); doc.setFont("helvetica","bold");
-    doc.text("BJB CALDEIRARIA INDUSTRIAL LTDA",W/2,13,{align:"center"});
-    doc.setTextColor(255,255,255);
-    doc.setFontSize(11); doc.setFont("helvetica","normal");
-    doc.text("DEMONSTRATIVO DE RESULTADO DO EXERCÍCIO — DRE",W/2,21,{align:"center"});
-    doc.setFontSize(10);
-    doc.text("Período de referência: "+formatMesBR(mes).toUpperCase(),W/2,29,{align:"center"});
-    y=44;
-    // ── Linha separadora ──
-    function linha(yy,cor){
-      doc.setDrawColor(cor||200,200,200);
-      doc.line(mx,yy,W-mx,yy);
+    var W=210,mx=14,y=0,H=297,limite=281;
+    var C={vA:mx+88,av:mx+102,vP:mx+128,ah:mx+142,vY:mx+168,avY:W-mx-1};
+    function pctTxt(v){return v===null||!isFinite(v)?"-":v.toFixed(1).replace(".",",")+"%";}
+    function cabecalho(continuacao){
+      doc.setFillColor(30,41,59); doc.rect(0,0,W,30,"F");
+      doc.setFillColor(201,122,27); doc.rect(0,30,W,1.2,"F");
+      doc.setTextColor(245,196,80); doc.setFontSize(15); doc.setFont("helvetica","bold");
+      doc.text("BJB CALDEIRARIA INDUSTRIAL LTDA",mx,12);
+      doc.setTextColor(255,255,255); doc.setFontSize(10); doc.setFont("helvetica","normal");
+      doc.text("Demonstração do Resultado do Exercício (DRE)"+(continuacao?" - continuação":""),mx,19);
+      doc.setFontSize(8.5);
+      doc.text("Período: "+formatMesBR(mes)+"  |  Regime de "+(regime==="caixa"?"caixa":"competência")+"  |  Valores em R$",mx,25);
+      return 38;
     }
-    // ── Seção helper ──
-    function secaoTitulo(titulo,yy){
-      doc.setFillColor(241,245,249);
-      doc.rect(mx,yy,W-mx*2,7,"F");
-      doc.setTextColor(30,41,59); doc.setFontSize(9); doc.setFont("helvetica","bold");
-      doc.text(titulo,mx+2,yy+5);
-      return yy+9;
+    function quebra(h){ if(y+h>limite){ doc.addPage(); y=cabecalho(true); } }
+    y=cabecalho(false);
+    // ── Indicadores ──
+    function mg(v){return dA.liq>0?v/dA.liq*100:null;}
+    var inds=[["Receita bruta",formatBRL(dA.bruta),null],["Receita líquida",formatBRL(dA.liq),null],["Margem bruta",pctTxt(mg(dA.lucroBruto)),mg(dA.lucroBruto)],["Margem EBITDA",pctTxt(mg(dA.operacional)),mg(dA.operacional)],["Margem líquida",pctTxt(mg(dA.liquido)),mg(dA.liquido)]];
+    var bw=(W-mx*2-4*3)/5;
+    inds.forEach(function(it,i){
+      var x=mx+i*(bw+3);
+      doc.setFillColor(248,250,252); doc.setDrawColor(226,232,240); doc.roundedRect(x,y,bw,16,1.5,1.5,"FD");
+      doc.setFontSize(6.8); doc.setFont("helvetica","normal"); doc.setTextColor(100,116,139);
+      doc.text(it[0].toUpperCase(),x+bw/2,y+5.5,{align:"center"});
+      var c=it[2]===null?[30,41,59]:it[2]>=0?[21,128,61]:[185,28,28];
+      doc.setFontSize(9.5); doc.setFont("helvetica","bold"); doc.setTextColor(c[0],c[1],c[2]);
+      doc.text(it[1],x+bw/2,y+12,{align:"center"});
+    });
+    y+=23;
+    // ── Tabela do DRE ──
+    function cabTabela(){
+      doc.setFillColor(30,41,59); doc.rect(mx,y,W-mx*2,7,"F");
+      doc.setFontSize(7.2); doc.setFont("helvetica","bold"); doc.setTextColor(255,255,255);
+      doc.text("DESCRIÇÃO",mx+2,y+4.7);
+      doc.text(formatMesBR(mes).toUpperCase(),C.vA,y+4.7,{align:"right"});
+      doc.text("AV%",C.av,y+4.7,{align:"right"});
+      doc.text(formatMesBR(D.ant).toUpperCase(),C.vP,y+4.7,{align:"right"});
+      doc.text("AH%",C.ah,y+4.7,{align:"right"});
+      doc.text("ACUM. "+mes.slice(0,4),C.vY,y+4.7,{align:"right"});
+      doc.text("AV%",C.avY,y+4.7,{align:"right"});
+      y+=7;
     }
-    function itemDRE(prefixo,label,valor,yy,bold,cor){
-      doc.setFontSize(9);
-      if(bold) doc.setFont("helvetica","bold"); else doc.setFont("helvetica","normal");
-      var rgb=cor||[30,41,59];
-      doc.setTextColor(rgb[0],rgb[1],rgb[2]);
-      doc.text(prefixo,mx+2,yy+1);
-      doc.text(label,mx+14,yy+1);
-      var valStr=formatBRL(valor);
-      doc.text(valStr,W-mx-2,yy+1,{align:"right"});
-      return yy+8;
-    }
-    function spacer(yy,h){ return yy+(h||4); }
-    // ── RECEITAS ──
-    y=secaoTitulo("RECEITAS",y);
-    y=itemDRE("(+)","Faturamento Bruto de Serviços",dre.recBruta,y);
-    y=itemDRE("(-)","Faturas ainda não recebidas",dre.recBruta-dre.recebido,y,false,[150,150,150]);
-    linha(y); y=spacer(y,2);
-    y=itemDRE("(=)","Receita Líquida Realizada",dre.recebido,y,true,dre.recebido>=0?[22,101,52]:[185,28,28]);
-    y=spacer(y,6);
-    // ── MÃO DE OBRA COMO % DA RECEITA (6 meses até o mês de referência) ──
-    y=secaoTitulo("MÃO DE OBRA COMO % DA RECEITA — 6 MESES ATÉ "+formatMesBR(mes).toUpperCase(),y);
+    cabTabela();
+    var linhas=D.linhas.filter(function(l){return !l.oculta;});
+    linhas.forEach(function(l){
+      var h=l.t==="item"?5.1:(l.t==="final"?7.6:6.1);
+      if(y+h>limite){ doc.addPage(); y=cabecalho(true); cabTabela(); }
+      var bold=(l.t!=="item"), cor=[30,41,59], ind=2;
+      if(l.t==="sub"){ doc.setFillColor(241,245,249); doc.rect(mx,y,W-mx*2,h,"F"); }
+      if(l.t==="res"){ doc.setFillColor(254,249,231); doc.rect(mx,y,W-mx*2,h,"F"); doc.setDrawColor(201,122,27); doc.setLineWidth(0.3); doc.line(mx,y,W-mx,y); doc.setLineWidth(0.2); }
+      if(l.t==="final"){ var pos=l.vA>=0; doc.setFillColor(pos?220:254,pos?252:226,pos?231:226); doc.rect(mx,y,W-mx*2,h,"F"); doc.setDrawColor(pos?21:185,pos?128:28,pos?61:28); doc.setLineWidth(0.5); doc.line(mx,y,W-mx,y); doc.line(mx,y+h,W-mx,y+h); doc.setLineWidth(0.2); cor=pos?[21,101,52]:[185,28,28]; }
+      if(l.t==="item"){ ind=8; cor=[71,85,105]; }
+      if(l.t==="grp"){ ind=4; }
+      var by=y+h/2+1.2;
+      doc.setFontSize(l.t==="final"?8.6:(l.t==="item"?7.4:7.9));
+      doc.setFont("helvetica",bold?"bold":"normal"); doc.setTextColor(cor[0],cor[1],cor[2]);
+      doc.text(l.r,mx+ind,by);
+      function num(v){return v<0?"("+formatBRL(-v)+")":formatBRL(v);}
+      doc.text(num(l.vA),C.vA,by,{align:"right"});
+      doc.text(num(l.vP),C.vP,by,{align:"right"});
+      doc.text(num(l.vY),C.vY,by,{align:"right"});
+      doc.setFont("helvetica","normal"); doc.setFontSize(7); doc.setTextColor(100,116,139);
+      doc.text(pctTxt(l.av),C.av,by,{align:"right"});
+      doc.text(pctTxt(l.avY),C.avY,by,{align:"right"});
+      if(l.ah!==null&&l.t!=="item"){
+        var melhor=(l.vA-l.vP)>=0; doc.setTextColor(melhor?21:185,melhor?128:28,melhor?61:28);
+      }
+      doc.text(l.ah===null?"-":(l.ah>=0?"+":"")+pctTxt(l.ah),C.ah,by,{align:"right"});
+      if(l.t==="item"){ doc.setDrawColor(241,245,249); doc.line(mx,y+h,W-mx,y+h); }
+      y+=h;
+    });
+    y+=4;
+    // ── Notas ──
+    var notas=[];
+    if(regime==="competencia"&&dA.bruta>0) notas.push("Do faturamento do mês ("+dA.qtdNotas+" lançamento(s)), "+formatBRL(dA.recebidoComp)+" já foi recebido e "+formatBRL(dA.bruta-dA.recebidoComp)+" permanece em aberto.");
+    notas.push(regime==="caixa"?"Regime de caixa: receitas e despesas efetivamente recebidas/pagas no período, pela data de recebimento/pagamento.":"Regime de competência: receitas e despesas lançadas com vencimento no período, independentemente do pagamento.");
+    notas.push("AV% = participação sobre a receita operacional líquida. AH% = variação em relação ao mês anterior. Valores entre parênteses são negativos.");
+    notas.push("Classificação: Deduções = Impostos e taxas; CSP = Materiais e insumos, Mão de obra, Combustível; Despesas operacionais = Aluguel e utilidades, Manutenção de equipamentos, Refeição, Outros; CAPEX = Compra de equipamento.");
+    quebra(8+notas.length*8);
+    doc.setFontSize(7.5); doc.setFont("helvetica","bold"); doc.setTextColor(30,41,59);
+    doc.text("NOTAS",mx,y+3); y+=6;
+    doc.setFont("helvetica","normal"); doc.setFontSize(7); doc.setTextColor(100,116,139);
+    notas.forEach(function(n){ var ls=doc.splitTextToSize("• "+n,W-mx*2); quebra(ls.length*3.4+1); doc.text(ls,mx,y); y+=ls.length*3.4+1; });
+    // ── Mão de obra como % da receita (6 meses) ──
+    y+=3; quebra(54);
+    doc.setFillColor(241,245,249); doc.rect(mx,y,W-mx*2,7,"F");
+    doc.setTextColor(30,41,59); doc.setFontSize(8); doc.setFont("helvetica","bold");
+    doc.text("MÃO DE OBRA COMO % DA RECEITA — 6 MESES ATÉ "+formatMesBR(mes).toUpperCase(),mx+2,y+4.8); y+=9;
     var mesesMO=(function(){var arr=[];var pp=mes.split("-"),yy=parseInt(pp[0]),mm=parseInt(pp[1])-1;for(var i=5;i>=0;i--){var d=new Date(yy,mm-i,1);arr.push(d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0"));}return arr;})();
-    doc.setFontSize(8); doc.setFont("helvetica","bold"); doc.setTextColor(100,116,139);
-    doc.text("Mês",mx+3,y+4);
-    doc.text("Receita total",W-mx-82,y+4,{align:"right"});
-    doc.text("Mão de obra",W-mx-42,y+4,{align:"right"});
-    doc.text("% da receita",W-mx-2,y+4,{align:"right"});
-    y+=6; linha(y); y+=1;
+    doc.setFontSize(7.2); doc.setTextColor(100,116,139);
+    doc.text("Mês",mx+3,y+3.5); doc.text("Receita bruta",W-mx-82,y+3.5,{align:"right"}); doc.text("Mão de obra",W-mx-42,y+3.5,{align:"right"}); doc.text("% da receita",W-mx-2,y+3.5,{align:"right"});
+    y+=5; doc.setDrawColor(203,213,225); doc.line(mx,y,W-mx,y); y+=1;
     mesesMO.forEach(function(m,i){
-      var recM=state.receivables.filter(function(r){return (r.vencimento||"").slice(0,7)===m;}).reduce(function(s,r){return s+r.valor;},0);
-      var maoM=state.payables.filter(function(p){return (p.vencimento||"").slice(0,7)===m&&p.categoria==="Mão de obra";}).reduce(function(s,p){return s+p.valor;},0);
-      var pctM=recM>0?(maoM/recM*100):null;
-      var ref=(m===mes);
-      if(ref){doc.setFillColor(254,249,231);doc.rect(mx,y,W-mx*2,7,"F");}
-      else if(i%2===0){doc.setFillColor(248,250,252);doc.rect(mx,y,W-mx*2,7,"F");}
-      doc.setFontSize(8); doc.setFont("helvetica",ref?"bold":"normal"); doc.setTextColor(30,41,59);
-      doc.text(formatMesBR(m),mx+3,y+5);
-      doc.text(formatBRL(recM),W-mx-82,y+5,{align:"right"});
-      doc.text(formatBRL(maoM),W-mx-42,y+5,{align:"right"});
+      var dm=calcDREDetalhado([m],regime), recM=dm.bruta, maoM=dm.cat["Mão de obra"]||0;
+      var pctM=recM>0?(maoM/recM*100):null, ref=(m===mes);
+      if(ref){doc.setFillColor(254,249,231);doc.rect(mx,y,W-mx*2,5.2,"F");}
+      else if(i%2===0){doc.setFillColor(248,250,252);doc.rect(mx,y,W-mx*2,5.2,"F");}
+      doc.setFontSize(7.5); doc.setFont("helvetica",ref?"bold":"normal"); doc.setTextColor(30,41,59);
+      doc.text(formatMesBR(m),mx+3,y+3.7);
+      doc.text(formatBRL(recM),W-mx-82,y+3.7,{align:"right"});
+      doc.text(formatBRL(maoM),W-mx-42,y+3.7,{align:"right"});
       var corM=pctM===null?[107,114,128]:pctM>40?[193,68,14]:pctM>25?[201,122,27]:[21,128,61];
       doc.setFont("helvetica","bold"); doc.setTextColor(corM[0],corM[1],corM[2]);
-      doc.text(pctM!==null?pctM.toFixed(1)+"%":"—",W-mx-2,y+5,{align:"right"});
-      y+=7;
+      doc.text(pctTxt(pctM),W-mx-2,y+3.7,{align:"right"});
+      y+=5.2;
     });
-    doc.setFontSize(7); doc.setFont("helvetica","italic"); doc.setTextColor(120,120,120);
-    doc.text("Receita = faturamento lançado no mês; mão de obra = lançamentos da categoria no mês. Verde: até 25% · Laranja: 25–40% · Vermelho: acima de 40%.",mx+2,y+4);
-    y+=6;
-    y=spacer(y,6);
-    // ── RESULTADO ──
-    y=secaoTitulo("RESULTADO",y);
-    var margem=dre.recebido>0?((dre.resultado/dre.recebido)*100).toFixed(1)+"%":"—";
-    var pos=dre.resultado>=0;
-    doc.setFillColor(pos?240:255,pos?253:235,pos?244:235);
-    doc.rect(mx,y,W-mx*2,16,"F");
-    doc.setDrawColor(pos?22:185,pos?163:28,pos?74:28);
-    doc.rect(mx,y,W-mx*2,16,"S");
-    doc.setFontSize(10); doc.setFont("helvetica","bold");
-    doc.setTextColor(pos?22:185,pos?101:28,pos?52:28);
-    doc.text("(=) RESULTADO OPERACIONAL LÍQUIDO",mx+4,y+6.5);
-    doc.text(formatBRL(dre.resultado),W-mx-4,y+6.5,{align:"right"});
-    doc.setFontSize(8); doc.setFont("helvetica","normal");
-    doc.text("Margem líquida: "+margem,mx+4,y+13);
-    doc.text(pos?"▲ Resultado positivo":"▼ Resultado negativo",W-mx-4,y+13,{align:"right"});
-    y+=22;
-    // ── Tabela de despesas detalhada ──
-    y=spacer(y,4);
-    y=secaoTitulo("DETALHAMENTO DE DESPESAS POR CATEGORIA",y);
-    var totalDespCat=CATEGORIAS.filter(function(c){return catMes[c]>0;}).reduce(function(s,c){return s+catMes[c];},0);
-    CATEGORIAS.filter(function(c){return catMes[c]>0;}).forEach(function(cat,i){
-      if(i%2===0){doc.setFillColor(248,250,252);doc.rect(mx,y,W-mx*2,7,"F");}
-      doc.setFontSize(8); doc.setFont("helvetica","normal"); doc.setTextColor(30,41,59);
-      var pct=totalDespCat>0?((catMes[cat]/totalDespCat)*100).toFixed(1)+"%":"0%";
-      doc.text(cat,mx+3,y+5);
-      doc.text(pct,W-mx-42,y+5,{align:"right"});
-      doc.text(formatBRL(catMes[cat]),W-mx-2,y+5,{align:"right"});
-      y+=7;
-    });
+    doc.setFontSize(6.5); doc.setFont("helvetica","italic"); doc.setTextColor(120,120,120);
+    doc.text("Verde: até 25%  ·  Laranja: 25–40%  ·  Vermelho: acima de 40%.",mx+2,y+3.5); y+=6;
+    // ── Assinaturas ──
+    quebra(12); y+=6;
+    doc.setDrawColor(100,116,139); doc.setLineWidth(0.2);
+    doc.line(mx+5,y,mx+75,y); doc.line(W-mx-75,y,W-mx-5,y);
+    doc.setFontSize(7.5); doc.setFont("helvetica","normal"); doc.setTextColor(71,85,105);
+    doc.text("Responsável — BJB Caldeiraria Industrial",mx+40,y+4,{align:"center"});
+    doc.text("Contador(a) responsável",W-mx-40,y+4,{align:"center"});
     // ── Rodapé ──
     var totalPg=doc.getNumberOfPages();
     for(var pg=1;pg<=totalPg;pg++){
       doc.setPage(pg);
-      doc.setFillColor(241,245,249); doc.rect(0,287,W,10,"F");
-      doc.setFontSize(7); doc.setTextColor(100,116,139); doc.setFont("helvetica","normal");
-      doc.text("BJB Caldeiraria Industrial | Documento confidencial — uso interno",mx,293);
-      doc.text("Gerado em "+formatDateBR(todayISO())+" | Pág. "+pg+" de "+totalPg,W-mx,293,{align:"right"});
+      doc.setFillColor(241,245,249); doc.rect(0,H-10,W,10,"F");
+      doc.setFontSize(6.8); doc.setTextColor(100,116,139); doc.setFont("helvetica","normal");
+      doc.text("BJB Caldeiraria Industrial LTDA  |  Documento gerencial para uso interno — não substitui as demonstrações contábeis oficiais",mx,H-4);
+      doc.text("Gerado em "+formatDateBR(todayISO())+"  |  Pág. "+pg+" de "+totalPg,W-mx,H-4,{align:"right"});
     }
-    doc.save("DRE-BJB-"+mes+".pdf");
+    doc.save("DRE-BJB-"+mes+"-"+regime+".pdf");
   }
 
   // ── Meta mensal ────────────────────────────────────────
@@ -7752,6 +7878,7 @@ overflow-x:hidden;}<!DOCTYPE html>
     if(t.id==="filtro-orc-status"){state.filtros.orcamentos.status=t.value;render();return;}
     if(t.id==="filtro-orc-responsavel"){state.filtros.orcamentos.responsavel=t.value;render();return;}
     if(t.id==="dre-mes-sel"){state.filtros.dreMes=t.value;render();return;}
+    if(t.id==="dre-regime-sel"){state.filtros.dreRegime=t.value;render();return;}
     if(t.id==="filtro-proj-busca"){if(state.filtros.projetos)state.filtros.projetos.busca=t.value;render();return;}
     if(t.id==="filtro-proj-status"){if(state.filtros.projetos)state.filtros.projetos.status=t.value;render();return;}
     if(t.id==="filtro-proj-responsavel"){if(state.filtros.projetos)state.filtros.projetos.responsavel=t.value;render();return;}
