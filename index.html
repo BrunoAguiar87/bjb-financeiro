@@ -567,11 +567,12 @@ overflow-x:hidden;}<!DOCTYPE html>
     appId: "1:623063549:web:3aff2e30703529bee1a994"
   };
   try { firebase.initializeApp(firebaseConfig); } catch(e){ console.error("initializeApp falhou:",e); }
-  var db, auth, storage, docRef, arquivosRef;
+  var db, auth, storage, docRef, docRefV2, arquivosRef;
   try { db = firebase.firestore(); } catch(e){ console.error("firestore() falhou:",e); }
   try { auth = firebase.auth(); } catch(e){ console.error("auth() falhou:",e); }
   try { storage = firebase.storage(); } catch(e){ console.warn("storage() falhou (não crítico):",e); }
   try { docRef = db.collection("dados").doc("principal"); } catch(e){ console.error("docRef falhou:",e); }
+  try { docRefV2 = db.collection("dados").doc("principal_v2"); } catch(e){ console.error("docRefV2 falhou:",e); }
   try { arquivosRef = db.collection("arquivos_orc"); } catch(e){ console.error("arquivosRef falhou:",e); }
   var _uploadOrcId = null; // ID do orçamento aguardando upload
 
@@ -998,68 +999,144 @@ overflow-x:hidden;}<!DOCTYPE html>
       }
     }, 4000);
 
-    // 3. Escuta Firestore em tempo real
-    docRef.onSnapshot({includeMetadataChanges:true}, function(doc){
+    // 3. Escuta Firestore em tempo real (formato v2: manifesto pequeno + dados divididos em partes)
+    docRefV2.onSnapshot({includeMetadataChanges:true}, function(doc){
       _firestoreConectou = true;
       if(doc.metadata.hasPendingWrites){
         setSyncStatus("saving"); return;
       }
       setSyncStatus("ok");
       if(!doc.exists){
-        // Firestore vazio mas temos dados locais — envia para a nuvem
-        if(state.payables.length||state.receivables.length||state.clientes.length||state.fornecedores.length||state.orcamentos.length||state.projetos.length||state.saldoAtual){
-          saveState();
-        }
+        migrarDoFormatoAntigo();
         return;
       }
-      var data=doc.data();
+      var man=doc.data();
       // Sincroniza brevo SEMPRE (independente de outros dados mudarem)
-      if(data.brevoApiKey){
-        state.brevoApiKey=data.brevoApiKey;
-        state.brevoRemetente=data.brevoRemetente||"financeiro@bjbcaldeiraria.com";
-        state.brevoCopiaEmail=data.brevoCopiaEmail||"contato@bjbcaldeiraria.com, financeiro@bjbcaldeiraria.com";
+      if(man.brevoApiKey){
+        state.brevoApiKey=man.brevoApiKey;
+        state.brevoRemetente=man.brevoRemetente||"financeiro@bjbcaldeiraria.com";
+        state.brevoCopiaEmail=man.brevoCopiaEmail||"contato@bjbcaldeiraria.com, financeiro@bjbcaldeiraria.com";
       } else if(state.brevoApiKey) {
-        // Firestore ainda não tem a chave — migra do localStorage agora
         saveState();
       }
-      // Só re-renderiza se os dados mudaram (outra aba/dispositivo)
-      var remP=JSON.stringify(data.payables||[]);
-      var remR=JSON.stringify(data.receivables||[]);
-      var remC=JSON.stringify(data.clientes||[]);
-      var remF=JSON.stringify(data.fornecedores||[]);
-      var remO=JSON.stringify(data.orcamentos||[]);
-      var remPJ=JSON.stringify(data.projetos||[]);
-      var remL=JSON.stringify(data.lixeira||[]);
-      var remU=JSON.stringify(data.usuarios||{});
-      if(remP!==JSON.stringify(state.payables)||remR!==JSON.stringify(state.receivables)||remC!==JSON.stringify(state.clientes)||remF!==JSON.stringify(state.fornecedores)||remO!==JSON.stringify(state.orcamentos)||remPJ!==JSON.stringify(state.projetos)||remL!==JSON.stringify(state.lixeira)||remU!==JSON.stringify(state.usuarios)||(data.saldoAtual||0)!==state.saldoAtual||(data.metaMensal||0)!==state.metaMensal){
-        state.payables=data.payables||[];
-        state.receivables=data.receivables||[];
-        state.clientes=data.clientes||[];
-        state.fornecedores=data.fornecedores||[];
-        state.orcamentos=data.orcamentos||[];
-        state.projetos=data.projetos||[];
-        state.lixeira=data.lixeira||[];
-        state.saldoAtual=data.saldoAtual||0;
-        state.metaMensal=data.metaMensal||0;
-        state.usuarios=data.usuarios||{};
-        determineRole();
-        // Remove projetos vinculados a orçamentos não aprovados
-        var limpou=limparProjetosNaoAprovados();
-        // Migra orçamentos aprovados sem projeto vinculado
-        var criou=sincronizarProjetosDeOrcamentos();
-        var reconc=reconciliarStatusFinanceiro();
-        if(limpou||criou||reconc) saveState();
-        cacheLocal();
-        _snapshotRendered = true;
-        render();
-      } else {
-        // Dados inalterados: renderiza apenas na carga inicial (evita destruir inputs abertos)
-        determineRole();
-        if(!_snapshotRendered){ _snapshotRendered=true; render(); }
-      }
+      var seq=++_seqLeitura;
+      montarDadosV2(man).then(function(data){
+        if(seq!==_seqLeitura) return; // chegou um snapshot mais novo
+        if(!data) return;             // leitura pegou uma gravação no meio; o próximo snapshot resolve
+        aplicarDadosRemotos(data);
+      }).catch(function(err){
+        console.error("Erro ao ler partes dos dados:",err);
+        setSyncStatus("error","Erro ao ler dados");
+      });
     }, function(err){
       console.error("Firebase error:",err);
       setSyncStatus("error","Offline — dados locais");
+    });
+  }
+
+  // ── armazenamento dividido (v2) ───────────────────────
+  // O Firestore limita cada documento a 1 MB. Os dados ficam em:
+  //   dados/principal_v2           → manifesto (saldo, meta, brevo e índice das partes)
+  //   dados/v2_<chave>_<n>         → pedaços do JSON de cada lista
+  // O documento antigo dados/principal fica intocado como backup.
+  var CHAVES_V2=["payables","receivables","clientes","fornecedores","orcamentos","projetos","lixeira","usuarios"];
+  var TAM_PARTE=200000;      // caracteres por parte (folga grande para acentos em UTF-8)
+  var _cacheChaves={};        // chave -> {h, json, n} do que está no servidor
+  var _seqLeitura=0;
+  var _migrando=false;
+
+  function hashStr(s){
+    var h=5381;
+    for(var i=0;i<s.length;i++){ h=((h<<5)+h+s.charCodeAt(i))|0; }
+    return (h>>>0).toString(16)+"-"+s.length;
+  }
+  function vazioDe(k){ return k==="usuarios"?{}:[]; }
+  function refParte(k,i){ return db.collection("dados").doc("v2_"+k+"_"+i); }
+
+  function montarDadosV2(man){
+    var partes=man.partes||{};
+    var proms=CHAVES_V2.map(function(k){
+      var info=partes[k];
+      if(!info||!info.n) return Promise.resolve({k:k,json:null});
+      var c=_cacheChaves[k];
+      if(c && c.h===info.h) return Promise.resolve({k:k,json:c.json});
+      var ps=[];
+      for(var i=0;i<info.n;i++) ps.push(refParte(k,i).get().then(function(d){ return d.exists?(d.data().conteudo||""):null; }));
+      return Promise.all(ps).then(function(pedacos){
+        if(pedacos.indexOf(null)>=0) return {k:k,erro:true};
+        var json=pedacos.join("");
+        if(hashStr(json)!==info.h) return {k:k,erro:true};
+        _cacheChaves[k]={h:info.h,json:json,n:info.n};
+        return {k:k,json:json};
+      });
+    });
+    return Promise.all(proms).then(function(res){
+      var data={saldoAtual:man.saldoAtual||0, metaMensal:man.metaMensal||0};
+      for(var i=0;i<res.length;i++){
+        if(res[i].erro) return null;
+        data[res[i].k]=res[i].json?JSON.parse(res[i].json):vazioDe(res[i].k);
+      }
+      return data;
+    });
+  }
+
+  function aplicarDadosRemotos(data){
+    var mudou=(data.saldoAtual||0)!==state.saldoAtual||(data.metaMensal||0)!==state.metaMensal;
+    if(!mudou){
+      for(var i=0;i<CHAVES_V2.length;i++){
+        var k=CHAVES_V2[i];
+        if(JSON.stringify(data[k]||vazioDe(k))!==JSON.stringify(state[k]||vazioDe(k))){ mudou=true; break; }
+      }
+    }
+    if(mudou){
+      state.payables=data.payables||[];
+      state.receivables=data.receivables||[];
+      state.clientes=data.clientes||[];
+      state.fornecedores=data.fornecedores||[];
+      state.orcamentos=data.orcamentos||[];
+      state.projetos=data.projetos||[];
+      state.lixeira=data.lixeira||[];
+      state.saldoAtual=data.saldoAtual||0;
+      state.metaMensal=data.metaMensal||0;
+      state.usuarios=data.usuarios||{};
+      determineRole();
+      // Remove projetos vinculados a orçamentos não aprovados
+      var limpou=limparProjetosNaoAprovados();
+      // Migra orçamentos aprovados sem projeto vinculado
+      var criou=sincronizarProjetosDeOrcamentos();
+      var reconc=reconciliarStatusFinanceiro();
+      if(limpou||criou||reconc) saveState();
+      cacheLocal();
+      _snapshotRendered = true;
+      render();
+    } else {
+      // Dados inalterados: renderiza apenas na carga inicial (evita destruir inputs abertos)
+      determineRole();
+      if(!_snapshotRendered){ _snapshotRendered=true; render(); }
+    }
+  }
+
+  // Primeira vez no formato v2: copia o documento antigo (dados/principal) para o novo formato
+  function migrarDoFormatoAntigo(){
+    if(_migrando) return;
+    _migrando=true;
+    docRef.get().then(function(old){
+      if(old.exists){
+        var d=old.data();
+        if(d.brevoApiKey && !state.brevoApiKey){
+          state.brevoApiKey=d.brevoApiKey;
+          state.brevoRemetente=d.brevoRemetente||"financeiro@bjbcaldeiraria.com";
+          state.brevoCopiaEmail=d.brevoCopiaEmail||"contato@bjbcaldeiraria.com, financeiro@bjbcaldeiraria.com";
+        }
+        aplicarDadosRemotos(d);
+      }
+      if(state.payables.length||state.receivables.length||state.clientes.length||state.fornecedores.length||state.orcamentos.length||state.projetos.length||state.saldoAtual){
+        saveState();
+      }
+    }).catch(function(err){
+      console.error("Migração v2 falhou:",err);
+      _migrando=false;
+      setSyncStatus("error","Erro ao migrar dados");
     });
   }
 
@@ -1067,22 +1144,34 @@ overflow-x:hidden;}<!DOCTYPE html>
     try{ reconciliarStatusFinanceiro(); }catch(e){ console.error("reconciliarStatusFinanceiro:",e); }
     cacheLocal();
     setSyncStatus("saving");
-    docRef.set({
-      payables:state.payables,
-      receivables:state.receivables,
-      clientes:state.clientes,
-      fornecedores:state.fornecedores,
-      orcamentos:state.orcamentos,
-      projetos:state.projetos,
-      lixeira:state.lixeira,
+    var batch=db.batch();
+    var partes={};
+    var novoCache={};
+    CHAVES_V2.forEach(function(k){
+      var json=JSON.stringify(state[k]||vazioDe(k));
+      var h=hashStr(json);
+      var n=Math.max(1,Math.ceil(json.length/TAM_PARTE));
+      partes[k]={n:n,h:h};
+      var c=_cacheChaves[k];
+      novoCache[k]={h:h,json:json,n:n};
+      if(c && c.h===h && c.n===n) return; // já está no servidor, não regrava
+      for(var i=0;i<n;i++) batch.set(refParte(k,i),{conteudo:json.substr(i*TAM_PARTE,TAM_PARTE)});
+      if(c && c.n>n){ for(var j=n;j<c.n;j++) batch["delete"](refParte(k,j)); }
+    });
+    batch.set(docRefV2,{
+      versao:2,
+      partes:partes,
       saldoAtual:state.saldoAtual,
       metaMensal:state.metaMensal,
-      usuarios:state.usuarios,
       brevoApiKey:state.brevoApiKey||"",
       brevoRemetente:state.brevoRemetente||"financeiro@bjbcaldeiraria.com",
       brevoCopiaEmail:state.brevoCopiaEmail||"",
+      atualizadoPor:state.currentUserEmail||"",
       atualizadoEm:firebase.firestore.FieldValue.serverTimestamp()
-    }).catch(function(err){
+    });
+    _cacheChaves=novoCache;
+    batch.commit().catch(function(err){
+      _cacheChaves={}; // força regravar tudo na próxima vez
       console.error("Erro ao salvar:",err);
       setSyncStatus("error","Erro ao salvar");
       alert("❌ Erro ao salvar no Firestore: "+(err&&err.message?err.message:JSON.stringify(err)));
