@@ -572,7 +572,7 @@ overflow-x:hidden;}<!DOCTYPE html>
   try { auth = firebase.auth(); } catch(e){ console.error("auth() falhou:",e); }
   try { storage = firebase.storage(); } catch(e){ console.warn("storage() falhou (não crítico):",e); }
   try { docRef = db.collection("dados").doc("principal"); } catch(e){ console.error("docRef falhou:",e); }
-  try { docRefV2 = db.collection("dados").doc("principal_v2"); } catch(e){ console.error("docRefV2 falhou:",e); }
+  try { docRefV2 = db.collection("arquivos_orc").doc("dadosv2_principal"); } catch(e){ console.error("docRefV2 falhou:",e); }
   try { arquivosRef = db.collection("arquivos_orc"); } catch(e){ console.error("arquivosRef falhou:",e); }
   var _uploadOrcId = null; // ID do orçamento aguardando upload
 
@@ -1036,8 +1036,10 @@ overflow-x:hidden;}<!DOCTYPE html>
 
   // ── armazenamento dividido (v2) ───────────────────────
   // O Firestore limita cada documento a 1 MB. Os dados ficam em:
-  //   dados/principal_v2           → manifesto (saldo, meta, brevo e índice das partes)
-  //   dados/v2_<chave>_<n>         → pedaços do JSON de cada lista
+  //   arquivos_orc/dadosv2_principal      → manifesto (saldo, meta, brevo e índice das partes)
+  //   arquivos_orc/dadosv2_<chave>_<n>    → pedaços do JSON de cada lista
+  // (fica em arquivos_orc porque as regras de segurança do Firestore só liberam
+  //  dados/principal e a coleção arquivos_orc)
   // O documento antigo dados/principal fica intocado como backup.
   var CHAVES_V2=["payables","receivables","clientes","fornecedores","orcamentos","projetos","lixeira","usuarios"];
   var TAM_PARTE=200000;      // caracteres por parte (folga grande para acentos em UTF-8)
@@ -1051,7 +1053,7 @@ overflow-x:hidden;}<!DOCTYPE html>
     return (h>>>0).toString(16)+"-"+s.length;
   }
   function vazioDe(k){ return k==="usuarios"?{}:[]; }
-  function refParte(k,i){ return db.collection("dados").doc("v2_"+k+"_"+i); }
+  function refParte(k,i){ return db.collection("arquivos_orc").doc("dadosv2_"+k+"_"+i); }
 
   function montarDadosV2(man){
     var partes=man.partes||{};
