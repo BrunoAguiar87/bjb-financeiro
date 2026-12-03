@@ -2706,6 +2706,18 @@ overflow-x:hidden;}<!DOCTYPE html>
     return result;
   }
 
+  // E-mail do financeiro que recebe cópia oculta de todo orçamento enviado (envio e reforço),
+  // independentemente da configuração de cópia do Brevo.
+  var EMAIL_FINANCEIRO_ORC = "financeiro@bjbcaldeiraria.com";
+  function incluirFinanceiroNaCopia(bcc, outrosDestinos){
+    var alvo=EMAIL_FINANCEIRO_ORC.toLowerCase();
+    var ja=(outrosDestinos||[]).concat((bcc||[]).map(function(b){return b.email;}))
+      .some(function(e){return String(e||"").trim().toLowerCase()===alvo;});
+    var lista=(bcc||[]).slice();
+    if(!ja) lista.push({email:EMAIL_FINANCEIRO_ORC});
+    return lista;
+  }
+
   function montarBccCopia(destinatarios){
     if(!state.brevoCopiaEmail) return [];
     var destsLower=(destinatarios||[]).map(function(e){return String(e||"").toLowerCase();});
@@ -2714,7 +2726,7 @@ overflow-x:hidden;}<!DOCTYPE html>
     }).map(function(e){return {email:e};});
   }
 
-  function brevoEnviar(toEmail, toName, subject, textContent, callback, ccList, senderOverride, attachments){
+  function brevoEnviar(toEmail, toName, subject, textContent, callback, ccList, senderOverride, attachments, copiaFinanceiro){
     var payload={
       sender:{name:"BJB Caldeiraria Industrial",email:senderOverride||state.brevoRemetente||"financeiro@bjbcaldeiraria.com"},
       to:[{email:toEmail,name:toName}],
@@ -2724,6 +2736,7 @@ overflow-x:hidden;}<!DOCTYPE html>
     if(ccList&&ccList.length) payload.cc=ccList;
     if(attachments&&attachments.length) payload.attachment=attachments;
     var bccCopia=montarBccCopia([toEmail]);
+    if(copiaFinanceiro) bccCopia=incluirFinanceiroNaCopia(bccCopia,[toEmail].concat((ccList||[]).map(function(c){return c.email;})));
     if(bccCopia.length) payload.bcc=bccCopia;
     fetch("https://api.brevo.com/v3/smtp/email",{
       method:"POST",
@@ -4303,7 +4316,7 @@ overflow-x:hidden;}<!DOCTYPE html>
       attachment:[{content:b64,name:nomeArq}]
     };
     if(_ccList.length) _payload.cc=_ccList;
-    var bccCopiaOrc=montarBccCopia(destList);
+    var bccCopiaOrc=incluirFinanceiroNaCopia(montarBccCopia(destList),destList.concat(_ccList.map(function(c){return c.email;})));
     if(bccCopiaOrc.length) _payload.bcc=bccCopiaOrc;
     state.modal=null; renderModal();
     fetch("https://api.brevo.com/v3/smtp/email",{
@@ -7885,7 +7898,7 @@ overflow-x:hidden;}<!DOCTYPE html>
             setTimeout(function(){showToast("✓ Reforço enviado para "+destO+"!");},100);
           }
         }
-      },orcCC,"contato@bjbcaldeiraria.com",anexosOrc);
+      },orcCC,"contato@bjbcaldeiraria.com",anexosOrc,true);
     }
     else if(action==="trocar-tom"){state.modal.tom=null;state.modal.texto="";renderModal();}
     else if(action==="enviar-email-cobranca") enviarEmailCobranca();
