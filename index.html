@@ -768,7 +768,7 @@ overflow-x:hidden;}<!DOCTYPE html>
       }
     });
   }
-  var CATEGORIAS = ["Materiais e insumos","Mão de obra","Manutenção de equipamentos","Compra de equipamento","Impostos e taxas","Aluguel e utilidades","Refeição","Combustível","Outros"];
+  var CATEGORIAS = ["Materiais e insumos","Mão de obra","Pró-labore","Manutenção de equipamentos","Compra de equipamento","Impostos e taxas","Aluguel e utilidades","Refeição","Combustível","Outros"];
   var TIPOS_DESPESA = ["Discricionária","Mensal"];
   var ESTADOS_BR = [
     {sigla:"AC",nome:"Acre"},{sigla:"AL",nome:"Alagoas"},{sigla:"AP",nome:"Amapá"},{sigla:"AM",nome:"Amazonas"},
@@ -787,6 +787,7 @@ overflow-x:hidden;}<!DOCTYPE html>
   var CAT_COLORS = {
     "Materiais e insumos":"#c97a1b",
     "Mão de obra":"#3f7d4e",
+    "Pró-labore":"#0f766e",
     "Manutenção de equipamentos":"#2563eb",
     "Impostos e taxas":"#c1440e",
     "Aluguel e utilidades":"#7c3aed",
@@ -3064,7 +3065,7 @@ overflow-x:hidden;}<!DOCTYPE html>
   var DRE_GRUPOS={
     deducoes:["Impostos e taxas"],
     custos:["Materiais e insumos","Mão de obra","Combustível"],
-    despesas:["Aluguel e utilidades","Manutenção de equipamentos","Refeição","Outros"],
+    despesas:["Pró-labore","Aluguel e utilidades","Manutenção de equipamentos","Refeição","Outros"],
     investimentos:["Compra de equipamento"]
   };
   function dreMesDe(item,tipo,regime){
