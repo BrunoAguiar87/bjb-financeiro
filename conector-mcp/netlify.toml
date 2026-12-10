@@ -1,0 +1,12 @@
+# Site Netlify SEPARADO do painel. Ao criar o site, use "conector-mcp" como Base directory.
+[build]
+  command = "npm test"
+  publish = "public"
+  functions = "netlify/functions"
+
+[build.environment]
+  NODE_VERSION = "22"
+
+[functions]
+  node_bundler = "esbuild"
+  external_node_modules = ["firebase-admin"]

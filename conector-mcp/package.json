@@ -1,0 +1,14 @@
+{
+  "name": "bjb-financeiro-conector-mcp",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Conector MCP (Claude) para o Painel Financeiro BJB",
+  "type": "module",
+  "engines": { "node": ">=20" },
+  "scripts": {
+    "test": "node --test test/conector.test.mjs"
+  },
+  "dependencies": {
+    "firebase-admin": "^13.0.0"
+  }
+}

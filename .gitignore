@@ -4,3 +4,6 @@
 !README.md
 !index.html
 !processar_extrato.py
+!conector-mcp/
+!conector-mcp/**
+conector-mcp/node_modules/
