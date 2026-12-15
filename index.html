@@ -8332,6 +8332,112 @@ overflow-x:hidden;}<!DOCTYPE html>
   var FUNCOES_ORC=["Soldador","Montador","Caldeireiro","Eletricista","Pintor","Encarregado","Outro"];
   var UNIDADES_ORC=["un","m","m²","m³","kg","L","cx","pc"];
 
+  // Catálogo de materiais com NCM para os orçamentos.
+  // NCM das linhas sem "conferir" veio de notas fiscais reais; as com
+  // "conferir:true" são sugestões pela tabela TIPI e devem ser conferidas
+  // com o contador. Materiais já usados em orçamentos salvos (com NCM)
+  // entram automaticamente nas sugestões e têm prioridade sobre o catálogo.
+  var CATALOGO_MATERIAIS_ORC=[
+    {d:"TAMBOR DE AÇO",ncm:"7310.29.90",un:"pc"},
+    {d:"JARRA DE AÇO",ncm:"7310.29.90",un:"pc"},
+    {d:"FUNIL DE AÇO",ncm:"7326.90.90",un:"pc"},
+    {d:"TOTEM",ncm:"7616.99.00",un:"pc"},
+    {d:"CHAPA AÇO CARBONO LAMINADA A QUENTE ACIMA DE 10 MM",ncm:"7208.51.00",un:"kg",conferir:true},
+    {d:"CHAPA AÇO CARBONO LAMINADA A QUENTE 4,75 A 10 MM",ncm:"7208.52.00",un:"kg",conferir:true},
+    {d:"CHAPA AÇO CARBONO LAMINADA A QUENTE 3 A 4,75 MM",ncm:"7208.53.00",un:"kg",conferir:true},
+    {d:"CHAPA AÇO CARBONO LAMINADA A QUENTE ABAIXO DE 3 MM",ncm:"7208.54.00",un:"kg",conferir:true},
+    {d:"CHAPA XADREZ (ANTIDERRAPANTE)",ncm:"7208.40.00",un:"kg",conferir:true},
+    {d:"CHAPA FINA A FRIO 1 A 3 MM",ncm:"7209.16.00",un:"kg",conferir:true},
+    {d:"CHAPA FINA A FRIO 0,5 A 1 MM",ncm:"7209.17.00",un:"kg",conferir:true},
+    {d:"CHAPA GALVANIZADA ABAIXO DE 4,75 MM",ncm:"7210.49.10",un:"kg",conferir:true},
+    {d:"CHAPA INOX LAMINADA A QUENTE 4,75 A 10 MM",ncm:"7219.22.00",un:"kg",conferir:true},
+    {d:"CHAPA INOX LAMINADA A FRIO 1 A 3 MM",ncm:"7219.33.00",un:"kg",conferir:true},
+    {d:"CHAPA INOX LAMINADA A FRIO 0,5 A 1 MM",ncm:"7219.34.00",un:"kg",conferir:true},
+    {d:"CANTONEIRA (PERFIL L) ABAIXO DE 80 MM",ncm:"7216.21.00",un:"kg",conferir:true},
+    {d:"PERFIL U, I OU H ABAIXO DE 80 MM",ncm:"7216.10.00",un:"kg",conferir:true},
+    {d:"PERFIL U 80 MM OU MAIS",ncm:"7216.31.00",un:"kg",conferir:true},
+    {d:"PERFIL I 80 MM OU MAIS",ncm:"7216.32.00",un:"kg",conferir:true},
+    {d:"PERFIL H 80 MM OU MAIS",ncm:"7216.33.00",un:"kg",conferir:true},
+    {d:"BARRA CHATA LAMINADA A QUENTE",ncm:"7214.91.00",un:"kg",conferir:true},
+    {d:"BARRA REDONDA LAMINADA A QUENTE",ncm:"7214.99",un:"kg",conferir:true},
+    {d:"BARRA REDONDA TREFILADA",ncm:"7215.50.00",un:"kg",conferir:true},
+    {d:"VERGALHÃO",ncm:"7214.20.00",un:"kg",conferir:true},
+    {d:"BARRA INOX",ncm:"7222",un:"kg",conferir:true},
+    {d:"TELA DE AÇO",ncm:"7314",un:"m\u00b2",conferir:true},
+    {d:"TUBO GALVANIZADO NBR 5580",ncm:"7306.30.90",un:"m"},
+    {d:"TUBO AÇO CARBONO REDONDO COM COSTURA",ncm:"7306.30.90",un:"m",conferir:true},
+    {d:"TUBO QUADRADO OU RETANGULAR (METALON)",ncm:"7306.61.00",un:"m",conferir:true},
+    {d:"TUBO INOX REDONDO COM COSTURA",ncm:"7306.40.00",un:"m",conferir:true},
+    {d:"TUBO AÇO CARBONO SEM COSTURA",ncm:"7304.39",un:"m",conferir:true},
+    {d:"TUBO PVC SOLDÁVEL",ncm:"3917.23.00",un:"m"},
+    {d:"MANGUEIRA PNEUMÁTICA PU",ncm:"3917.31.00",un:"m"},
+    {d:"CONEXÃO INOX 304 ROSCA (NIPLE, COTOVELO, UNIÃO)",ncm:"7307.22.00",un:"pc"},
+    {d:"CONEXÃO INOX 304 PARA SOLDA (UNIÃO SMS, REDUÇÃO)",ncm:"7307.23.00",un:"pc"},
+    {d:"NIPLE OU UNIÃO GALVANIZADO",ncm:"7307.19.90",un:"pc"},
+    {d:"CONEXÃO AÇO CARBONO PARA SOLDA (CURVA, TÊ, REDUÇÃO)",ncm:"7307.93.00",un:"pc",conferir:true},
+    {d:"FLANGE DE AÇO",ncm:"7307.91.00",un:"pc",conferir:true},
+    {d:"JOELHO, TÊ OU CAP PVC",ncm:"3917.40.90",un:"pc"},
+    {d:"VÁLVULA ESFERA TRIPARTIDA INOX 304",ncm:"8481.80.95",un:"pc"},
+    {d:"VÁLVULA BORBOLETA FERRO DISCO INOX",ncm:"8481.80.97",un:"pc"},
+    {d:"VÁLVULA DE RETENÇÃO PORTINHOLA BRONZE",ncm:"8481.30.00",un:"pc"},
+    {d:"PARAFUSO DE AÇO",ncm:"7318.15.00",un:"pc",conferir:true},
+    {d:"PORCA DE AÇO",ncm:"7318.16.00",un:"pc",conferir:true},
+    {d:"ARRUELA LISA",ncm:"7318.22.00",un:"pc",conferir:true},
+    {d:"ARRUELA DE PRESSÃO",ncm:"7318.21.00",un:"pc",conferir:true},
+    {d:"ELETRODO REVESTIDO",ncm:"8311.10.00",un:"kg",conferir:true},
+    {d:"ARAME MIG SÓLIDO",ncm:"7229.90.00",un:"kg",conferir:true},
+    {d:"ARAME TUBULAR",ncm:"8311.20.00",un:"kg",conferir:true},
+    {d:"DISCO DE CORTE OU DESBASTE",ncm:"6804.22",un:"pc",conferir:true},
+    {d:"LIXA",ncm:"6805.10.00",un:"pc"},
+    {d:"ADESIVO / COLA",ncm:"3506.10.90",un:"pc"},
+    {d:"ROLAMENTO DE ESFERAS",ncm:"8482.10.10",un:"pc"},
+    {d:"ROLAMENTO AXIAL",ncm:"8482.10.90",un:"pc"},
+    {d:"LENÇOL DE BORRACHA",ncm:"4008.21.00",un:"kg"},
+    {d:"RETENTOR",ncm:"4016.93.00",un:"pc"},
+    {d:"TINTA / ESMALTE SINTÉTICO INDUSTRIAL",ncm:"3208.90.10",un:"L"},
+    {d:"ESMALTE IMOBILIÁRIO",ncm:"3208.10.10",un:"L"},
+    {d:"AGUARRÁS",ncm:"2710.12.30",un:"L"},
+    {d:"ACELERADOR DE SECAGEM",ncm:"3824.99.31",un:"L"},
+    {d:"REDUTOR DE VELOCIDADE",ncm:"8483.40.10",un:"pc"},
+    {d:"MOTOR ELÉTRICO TRIFÁSICO",ncm:"8501.51.10",un:"pc"},
+    {d:"ESTRUTURA METÁLICA PARA CONSTRUÇÃO (PLATAFORMA, MEZANINO)",ncm:"7308.90.10",un:"kg",conferir:true},
+    {d:"GRADE, GUARDA-CORPO, ESCADA E OUTRAS ESTRUTURAS",ncm:"7308.90.90",un:"kg",conferir:true},
+    {d:"PEÇA OU SUPORTE DE AÇO SOB MEDIDA",ncm:"7326.90.90",un:"pc"}
+  ];
+  function normMatOrc(t){ return String(t||"").trim().replace(/\s+/g," ").toUpperCase(); }
+  function materiaisSugeridosOrc(){
+    var mapa={}, lista=[];
+    function add(m,proprio){
+      var k=normMatOrc(m.d); if(!k||mapa[k]) return;
+      var it={d:String(m.d).trim(),ncm:m.ncm||"",un:m.un||"",conferir:!!m.conferir,proprio:!!proprio};
+      mapa[k]=it; lista.push(it);
+    }
+    var orcs=(state.orcamentos||[]).slice().sort(function(a,b){return String(b.data||"").localeCompare(String(a.data||""));});
+    orcs.forEach(function(o){
+      (o.materiais||[]).forEach(function(m){ if(m&&m.descricao&&m.ncm) add({d:m.descricao,ncm:m.ncm,un:m.unidade},true); });
+    });
+    CATALOGO_MATERIAIS_ORC.forEach(function(m){ add(m,false); });
+    return {mapa:mapa,lista:lista};
+  }
+  function datalistMateriaisOrc(id){
+    var s=materiaisSugeridosOrc();
+    return '<datalist id="'+id+'">'+s.lista.map(function(m){
+      var rot="NCM "+(m.ncm||"-")+(m.conferir?" · a conferir":"")+(m.proprio?" · já usado":"");
+      return '<option value="'+escapeHTML(m.d)+'">'+escapeHTML(rot)+'</option>';
+    }).join("")+'</datalist>';
+  }
+  function preencherNcmMaterialOrc(prefix){
+    var de=document.getElementById(prefix+"-matn-desc"); if(!de) return;
+    var aviso=document.getElementById(prefix+"-matn-aviso");
+    var m=materiaisSugeridosOrc().mapa[normMatOrc(de.value)];
+    if(!m){ if(aviso) aviso.textContent=""; return; }
+    var ne=document.getElementById(prefix+"-matn-ncm"); if(ne&&m.ncm) ne.value=m.ncm;
+    var ue=document.getElementById(prefix+"-matn-un");
+    if(ue&&m.un&&UNIDADES_ORC.indexOf(m.un)>=0) ue.value=m.un;
+    var incompleto=String(m.ncm||"").replace(/\D/g,"").length<8;
+    if(aviso) aviso.textContent=incompleto?"NCM incompleto: confira os 8 dígitos com o contador antes de enviar.":(m.conferir?"NCM sugerido pela tabela TIPI: confira com o contador antes de enviar.":"");
+  }
+
   function renderCustoInternoOrcHtml(prefix, ci){
     var mats=(ci&&ci.materiais)||[];
     var hrs=(ci&&ci.horas)||[];
@@ -8690,13 +8796,14 @@ overflow-x:hidden;}<!DOCTYPE html>
     return '<div style="margin:10px 0;">'+
       '<p style="font-size:12px;font-weight:600;color:#334155;margin:0 0 6px;">🔩 Materiais Utilizados</p>'+
       '<div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:6px;">'+
-        '<input id="'+prefix+'-matn-desc" placeholder="Material" style="flex:2;min-width:140px;font-size:12px;"/>'+
+        '<input id="'+prefix+'-matn-desc" list="dl-'+prefix+'-matn" autocomplete="off" placeholder="Material (escolha da lista ou digite)" oninput="preencherNcmMaterialOrc(\''+prefix+'\')" onchange="preencherNcmMaterialOrc(\''+prefix+'\')" style="flex:2;min-width:140px;font-size:12px;"/>'+datalistMateriaisOrc("dl-"+prefix+"-matn")+
         '<input id="'+prefix+'-matn-ncm" placeholder="NCM" style="width:80px;font-size:12px;"/>'+
         '<select id="'+prefix+'-matn-un" style="width:60px;font-size:12px;">'+UNIDADES_ORC.map(function(u){return '<option>'+u+'</option>';}).join('')+'</select>'+
         '<input id="'+prefix+'-matn-qtd" type="number" value="1" placeholder="Qtd" style="width:55px;font-size:12px;" min="0" step="any"/>'+
         '<input id="'+prefix+'-matn-vu" type="number" placeholder="Valor unit. R$" style="width:115px;font-size:12px;" min="0" step="any"/>'+
         '<button type="button" onclick="addMatNewOrcRow(\''+prefix+'\')" class="btn-primary" style="font-size:12px;padding:3px 10px;">+ Adicionar</button>'+
       '</div>'+
+      '<div id="'+prefix+'-matn-aviso" style="font-size:11px;color:#b45309;margin:-2px 0 6px;"></div>'+
       '<table style="width:100%;font-size:12px;border-collapse:collapse;border:1px solid #cbd5e1;">'+
         '<thead><tr style="background:#1e3a5f;">'+
           '<th style="text-align:left;padding:5px 6px;color:#fff;font-size:11px;">MATERIAL</th>'+
@@ -8766,6 +8873,7 @@ overflow-x:hidden;}<!DOCTYPE html>
       '<td style="padding:2px 4px;"><button type="button" onclick="removeMatNewOrcRow(this)" style="background:none;border:none;cursor:pointer;color:#c1440e;font-size:16px;line-height:1;">×</button></td>';
     tbody.appendChild(tr);
     ["matn-desc","matn-ncm","matn-vu"].forEach(function(s){var e=document.getElementById(prefix+"-"+s);if(e)e.value="";});
+    var av=document.getElementById(prefix+"-matn-aviso"); if(av) av.textContent="";
     var qe=document.getElementById(prefix+"-matn-qtd"); if(qe) qe.value="1";
     atualizarTotaisOrc(prefix);
     var de=document.getElementById(prefix+"-matn-desc"); if(de) de.focus();
@@ -8867,6 +8975,7 @@ overflow-x:hidden;}<!DOCTYPE html>
   window.addMaoObraOrcRow = addMaoObraOrcRow;
   window.removeMaoObraOrcRow = removeMaoObraOrcRow;
   window.addMatNewOrcRow = addMatNewOrcRow;
+  window.preencherNcmMaterialOrc = preencherNcmMaterialOrc;
   window.removeMatNewOrcRow = removeMatNewOrcRow;
   window.atualizarTotaisOrc = atualizarTotaisOrc;
   window.addMatOrcRow = addMatOrcRow;
