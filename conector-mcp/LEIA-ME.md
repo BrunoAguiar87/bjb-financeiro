@@ -1,6 +1,6 @@
 # Conector do Painel Financeiro BJB para o Claude
 
-Este conector deixa o Claude **ler** o caixa e as contas do painel e **lançar novas contas a pagar** (por exemplo, boletos que chegam por e-mail). Ele **não apaga e não altera** nenhum lançamento existente.
+Este conector deixa o Claude **ler** o caixa e as contas do painel, **lançar novas contas a pagar** (por exemplo, boletos que chegam por e-mail, pendentes ou já pagas) e **marcar como paga** uma conta pendente. Ele **não apaga** nada e, numa conta existente, só muda status, data de pagamento e observação ao marcá-la como paga.
 
 Ferramentas:
 
@@ -10,7 +10,8 @@ Ferramentas:
 | `listar_contas_pagar` | Lista contas a pagar (filtros: status, período, busca) |
 | `listar_contas_receber` | Lista contas a receber (mesmos filtros) |
 | `listar_fornecedores` | Lista fornecedores cadastrados |
-| `criar_conta_pagar` | Lança uma conta a pagar **pendente**; recusa se parecer duplicada |
+| `criar_conta_pagar` | Lança uma conta a pagar, **pendente** (padrão) ou já **paga** com a data de pagamento; recusa se parecer duplicada. Lançar já paga não mexe no saldo, igual ao formulário do painel |
+| `marcar_conta_paga` | Marca uma conta pendente como paga, pelo id, com a data de pagamento (e observação opcional). Como o botão Pendente → Pago do painel, desconta o valor do saldo atual; com `ajustar_saldo: false` o saldo fica como está |
 
 Cada conta lançada pelo conector fica com `origem: "claude-conector"`, e o painel registra `atualizadoPor: claude-conector`.
 
@@ -31,7 +32,7 @@ Cada conta lançada pelo conector fica com `origem: "claude-conector"`, e o pain
    Depois, *Deploys → Trigger deploy*.
 4. **No Claude**: Configurações → Conectores → *Adicionar conector personalizado*. Nome: `Painel Financeiro BJB`. URL: `https://<nome-do-site>.netlify.app/mcp/<MCP_TOKEN>`. Sem OAuth.
 
-Quem tiver esse endereço completo consegue ler e lançar contas, então trate-o como uma senha. Para trocar o acesso, mude `MCP_TOKEN` no Netlify e atualize o endereço no Claude. Para cortar de vez, apague a chave da conta de serviço no Firebase.
+Quem tiver esse endereço completo consegue ler, lançar contas e marcá-las como pagas, então trate-o como uma senha. Para trocar o acesso, mude `MCP_TOKEN` no Netlify e atualize o endereço no Claude. Para cortar de vez, apague a chave da conta de serviço no Firebase.
 
 ## Testes
 

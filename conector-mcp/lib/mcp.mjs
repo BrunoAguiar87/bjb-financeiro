@@ -1,15 +1,17 @@
 // Servidor MCP mínimo (Streamable HTTP, sem sessão) com as ferramentas do painel.
 import {
   CATEGORIAS, TIPOS_DESPESA, lerDados, montarResumo, listarPagar, listarReceber,
-  listarFornecedores, criarContaPagar, dataValida,
+  listarFornecedores, criarContaPagar, marcarContaPaga, dataValida,
 } from "./dados.mjs";
 
 export const VERSOES_PROTOCOLO = ["2025-06-18", "2025-03-26", "2024-11-05"];
-const INFO = { name: "bjb-financeiro", title: "Painel Financeiro BJB", version: "1.0.0" };
+const INFO = { name: "bjb-financeiro", title: "Painel Financeiro BJB", version: "1.1.0" };
 const INSTRUCOES =
   "Acesso ao Painel Financeiro da BJB Caldeiraria Industrial. Valores em reais (BRL), datas AAAA-MM-DD. " +
   "Antes de criar uma conta a pagar, confira com listar_contas_pagar se ela já não foi lançada. " +
-  "Este conector não apaga nem altera lançamentos existentes.";
+  "Uma conta paga que ainda não está no painel pode ser lançada já como paga (criar_conta_pagar com status pago e dataPagamento). " +
+  "Uma conta pendente que já está no painel é marcada como paga com marcar_conta_paga, pelo id. " +
+  "Este conector não apaga lançamentos e só altera o status, a data de pagamento e a observação de uma conta a pagar ao marcá-la como paga.";
 
 const filtrosLista = {
   status: { type: "string", description: "pendente, pago (a pagar), recebido (a receber) ou todos. Padrão: todos." },
@@ -52,7 +54,9 @@ export const FERRAMENTAS = [
     name: "criar_conta_pagar",
     title: "Lançar conta a pagar",
     description:
-      "Cria uma nova conta a pagar PENDENTE no painel (por exemplo, um boleto recebido por e-mail). " +
+      "Cria uma nova conta a pagar no painel. Padrão: PENDENTE (por exemplo, um boleto recebido por e-mail). " +
+      "Para um comprovante de algo já pago, envie status pago e dataPagamento; como no formulário do painel, " +
+      "lançar já como paga NÃO mexe no saldo atual. " +
       "Recusa se já existir uma conta do mesmo fornecedor, mesmo vencimento e mesmo valor ou mesmo nº de documento, " +
       "a menos que permitir_duplicada seja true. Não altera nem apaga nada.",
     inputSchema: {
@@ -66,9 +70,33 @@ export const FERRAMENTAS = [
         categoria: { type: "string", enum: CATEGORIAS, description: "Categoria do painel. Padrão: Outros." },
         tipoDespesa: { type: "string", enum: TIPOS_DESPESA, description: "Padrão: Discricionária." },
         observacao: { type: "string", description: "Observação livre (ex.: de onde veio o boleto)." },
+        status: { type: "string", enum: ["pendente", "pago"], description: "Padrão: pendente. Use pago para uma conta que já foi paga." },
+        dataPagamento: { type: "string", description: "Data em que foi paga (AAAA-MM-DD). Obrigatória com status pago." },
         permitir_duplicada: { type: "boolean", description: "Só use true se o usuário confirmou que não é duplicata." },
       },
       required: ["descricao", "fornecedor", "valor", "vencimento"],
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+  },
+  {
+    name: "marcar_conta_paga",
+    title: "Marcar conta a pagar como paga",
+    description:
+      "Marca como paga uma conta a pagar PENDENTE que já está no painel, pelo id (veja em listar_contas_pagar). " +
+      "Muda só o status para pago e a data de pagamento; se observacao vier, ela é acrescentada à observação existente. " +
+      "Como o botão Pendente → Pago do painel, desconta o valor da conta do saldo atual. Se o saldo atual já " +
+      "considera esse pagamento (por exemplo, foi acertado pelo extrato do banco depois dele), envie ajustar_saldo false. " +
+      "Recusa se a conta já estiver paga. Não apaga nada.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        id: { type: "string", description: "id da conta a pagar (de listar_contas_pagar)." },
+        dataPagamento: { type: "string", description: "Data em que foi paga (AAAA-MM-DD)." },
+        observacao: { type: "string", description: "Opcional. Texto acrescentado à observação (ex.: PAGO VIA PIX ITAÚ)." },
+        ajustar_saldo: { type: "boolean", description: "Padrão true: desconta o valor do saldo atual, como o painel. Use false se o saldo já considera o pagamento." },
+      },
+      required: ["id", "dataPagamento"],
       additionalProperties: false,
     },
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
@@ -114,7 +142,18 @@ export async function chamarFerramenta(nome, args, deps) {
       const r = await criarContaPagar(db, a, { serverTimestamp: deps.serverTimestamp, permitirDuplicada: a.permitir_duplicada === true });
       if (r.erros) return resultado({ erro: "Dados inválidos", detalhes: r.erros }, true);
       if (r.duplicada) return resultado({ erro: "Parece já estar lançada. Nada foi criado.", existente: r.existente }, true);
-      return resultado({ mensagem: "Conta a pagar lançada como pendente.", conta: r.criada });
+      const msg = r.criada.status === "pago" ? "Conta a pagar lançada como paga (saldo atual não foi alterado)." : "Conta a pagar lançada como pendente.";
+      return resultado({ mensagem: msg, conta: r.criada });
+    }
+    case "marcar_conta_paga": {
+      const r = await marcarContaPaga(db, { id: a.id, dataPagamento: a.dataPagamento, observacao: a.observacao, ajustarSaldo: a.ajustar_saldo }, { serverTimestamp: deps.serverTimestamp });
+      if (r.erros) return resultado({ erro: "Dados inválidos", detalhes: r.erros }, true);
+      if (r.naoEncontrada) return resultado({ erro: "Nenhuma conta a pagar com esse id. Nada foi alterado." }, true);
+      if (r.jaPaga) return resultado({ erro: "Essa conta já está paga. Nada foi alterado.", existente: r.existente }, true);
+      return resultado({
+        mensagem: r.saldoAjustado ? "Conta marcada como paga e valor descontado do saldo atual." : "Conta marcada como paga; saldo atual não foi alterado.",
+        conta: r.conta, saldoAntes: r.saldoAntes, saldoDepois: r.saldoDepois,
+      });
     }
     default:
       return null;

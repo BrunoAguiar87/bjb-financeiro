@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { criarFakeDb } from "./fake-firestore.mjs";
-import { hashStr, dividirEmPartes, TAM_PARTE, lerDados, criarContaPagar, montarResumo, acharDuplicada, validarNovaConta } from "../lib/dados.mjs";
+import { hashStr, dividirEmPartes, TAM_PARTE, lerDados, criarContaPagar, marcarContaPaga, montarResumo, acharDuplicada, validarNovaConta } from "../lib/dados.mjs";
 import { tratarCorpo } from "../lib/mcp.mjs";
 
 // Monta um banco no mesmo formato que o painel grava (saveState do index.html).
@@ -113,7 +113,7 @@ test("protocolo MCP: initialize, tools/list, tools/call e notificação", async 
   assert.equal(notif.status, 202);
   const lista = await tratarCorpo({ jsonrpc: "2.0", id: 2, method: "tools/list" }, deps);
   const nomes = lista.corpo.result.tools.map((t) => t.name);
-  assert.deepEqual(nomes, ["resumo_caixa", "listar_contas_pagar", "listar_contas_receber", "listar_fornecedores", "criar_conta_pagar"]);
+  assert.deepEqual(nomes, ["resumo_caixa", "listar_contas_pagar", "listar_contas_receber", "listar_fornecedores", "criar_conta_pagar", "marcar_conta_paga"]);
   assert.ok(!nomes.some((n) => /apagar|excluir|delete|editar/.test(n)));
   const res = await tratarCorpo({ jsonrpc: "2.0", id: 3, method: "tools/call", params: { name: "listar_contas_pagar", arguments: { busca: "cofac" } } }, deps);
   assert.equal(res.corpo.result.structuredContent.total, 1);
@@ -124,4 +124,70 @@ test("protocolo MCP: initialize, tools/list, tools/call e notificação", async 
   assert.equal(ruim.corpo.result.isError, true);
   const desconhecido = await tratarCorpo({ jsonrpc: "2.0", id: 6, method: "nada" }, deps);
   assert.equal(desconhecido.corpo.error.code, -32601);
+});
+
+test("lança conta já paga sem mexer no saldo", async () => {
+  const db = bancoDoPainel(base());
+  const r = await criarContaPagar(db, { descricao: "LinkedIn jan", fornecedor: "LinkedIn", valor: 104.9, vencimento: "2027-01-01", status: "pago", dataPagamento: "2026-12-29" });
+  assert.equal(r.ok, true);
+  assert.equal(r.criada.status, "pago");
+  assert.equal(r.criada.dataPagamento, "2026-12-29");
+  const d = await lerDados(db, ["payables"]);
+  assert.equal(d.saldoAtual, 1000);
+  assert.ok(validarNovaConta({ descricao: "a", fornecedor: "b", valor: 1, vencimento: "2026-12-01", status: "pago" }).erros);
+  assert.ok(validarNovaConta({ descricao: "a", fornecedor: "b", valor: 1, vencimento: "2026-12-01", status: "cancelado" }).erros);
+  assert.ok(validarNovaConta({ descricao: "a", fornecedor: "b", valor: 1, vencimento: "2026-12-01", dataPagamento: "2026-12-01" }).erros);
+  assert.equal(validarNovaConta({ descricao: "a", fornecedor: "b", valor: 1, vencimento: "2026-12-01" }).conta.status, "pendente");
+});
+
+test("marca conta pendente como paga e desconta do saldo, como o painel", async () => {
+  const db = bancoDoPainel(base());
+  const antesReceber = JSON.stringify(db.docs.get("arquivos_orc/dadosv2_receivables_0"));
+  const r = await marcarContaPaga(db, { id: "a2", dataPagamento: "2026-12-24", observacao: "pix itaú" }, { serverTimestamp: () => "TS" });
+  assert.equal(r.ok, true);
+  assert.equal(r.saldoAntes, 1000);
+  assert.equal(r.saldoDepois, 769);
+  const d = await lerDados(db, ["payables"]);
+  assert.equal(d.saldoAtual, 769);
+  const a2 = d.payables.find((p) => p.id === "a2");
+  const esperado = Object.assign({}, base().payables[1], { status: "pago", dataPagamento: "2026-12-24", observacao: "PIX ITAÚ" });
+  assert.deepEqual(a2, esperado); // nenhum outro campo mudou
+  assert.deepEqual(d.payables[0], base().payables[0]); // outra conta intacta
+  const man = db.docs.get("arquivos_orc/dadosv2_principal");
+  assert.equal(man.brevoApiKey, "segredo-nao-deve-sair");
+  assert.equal(man.atualizadoPor, "claude-conector");
+  assert.equal(JSON.stringify(db.docs.get("arquivos_orc/dadosv2_receivables_0")), antesReceber);
+  const denovo = await marcarContaPaga(db, { id: "a2", dataPagamento: "2026-12-24" });
+  assert.equal(denovo.jaPaga, true);
+  assert.equal((await lerDados(db, [])).saldoAtual, 769);
+});
+
+test("marcar como paga: sem ajustar saldo, id inexistente, data inválida, observação acrescentada", async () => {
+  const dados = base();
+  dados.payables[0].observacao = "DEBITO AUTOMATICO";
+  const db = bancoDoPainel(dados);
+  const r = await marcarContaPaga(db, { id: "a1", dataPagamento: "2026-12-07", observacao: "conferido no extrato", ajustarSaldo: false });
+  assert.equal(r.ok, true);
+  assert.equal(r.saldoDepois, 1000);
+  const d = await lerDados(db, ["payables"]);
+  assert.equal(d.saldoAtual, 1000);
+  assert.equal(d.payables[0].observacao, "DEBITO AUTOMATICO | CONFERIDO NO EXTRATO");
+  assert.equal((await marcarContaPaga(db, { id: "zzz", dataPagamento: "2026-12-07" })).naoEncontrada, true);
+  assert.ok((await marcarContaPaga(db, { id: "a2", dataPagamento: "07/12/2026" })).erros);
+  assert.ok((await marcarContaPaga(db, { dataPagamento: "2026-12-07" })).erros);
+});
+
+test("protocolo MCP: marcar_conta_paga", async () => {
+  const db = bancoDoPainel(base());
+  const deps = { db: () => db, serverTimestamp: () => "TS" };
+  const ok = await tratarCorpo({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "marcar_conta_paga", arguments: { id: "a1", dataPagamento: "2026-12-07" } } }, deps);
+  assert.equal(ok.corpo.result.isError, false);
+  assert.equal(ok.corpo.result.structuredContent.conta.status, "pago");
+  assert.equal(ok.corpo.result.structuredContent.saldoDepois, 850.1);
+  const ja = await tratarCorpo({ jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "marcar_conta_paga", arguments: { id: "a1", dataPagamento: "2026-12-07" } } }, deps);
+  assert.equal(ja.corpo.result.isError, true);
+  const sem = await tratarCorpo({ jsonrpc: "2.0", id: 3, method: "tools/call", params: { name: "marcar_conta_paga", arguments: { id: "a2", dataPagamento: "2026-12-24", ajustar_saldo: false } } }, deps);
+  assert.equal(sem.corpo.result.structuredContent.saldoDepois, 850.1);
+  const pago = await tratarCorpo({ jsonrpc: "2.0", id: 4, method: "tools/call", params: { name: "criar_conta_pagar", arguments: { descricao: "x", fornecedor: "y", valor: 10, vencimento: "2026-12-01", status: "pago", dataPagamento: "2026-12-01" } } }, deps);
+  assert.equal(pago.corpo.result.structuredContent.conta.status, "pago");
 });

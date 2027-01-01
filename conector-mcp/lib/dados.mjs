@@ -16,6 +16,7 @@ export const CATEGORIAS = [
 ];
 export const TIPOS_DESPESA = ["Discricionária", "Mensal"];
 export const AUTOR = "claude-conector";
+export const STATUS_NOVA = ["pendente", "pago"];
 
 // Mesmo hash do painel (função hashStr do index.html).
 export function hashStr(s) {
@@ -179,6 +180,8 @@ export function validarNovaConta(entrada) {
   const categoria = e.categoria ? String(e.categoria) : "Outros";
   const tipoDespesa = e.tipoDespesa ? String(e.tipoDespesa) : "Discricionária";
   const observacao = String(e.observacao || "").trim().toUpperCase();
+  const status = e.status ? String(e.status).trim().toLowerCase() : "pendente";
+  const dataPagamento = String(e.dataPagamento || "").trim();
   if (!descricao) erros.push("descricao é obrigatória");
   if (!fornecedor) erros.push("fornecedor é obrigatório");
   if (!(valor > 0) || !isFinite(valor) || valor > 10000000) erros.push("valor deve ser um número maior que zero");
@@ -186,8 +189,11 @@ export function validarNovaConta(entrada) {
   if (!CATEGORIAS.includes(categoria)) erros.push("categoria deve ser uma de: " + CATEGORIAS.join(", "));
   if (!TIPOS_DESPESA.includes(tipoDespesa)) erros.push("tipoDespesa deve ser uma de: " + TIPOS_DESPESA.join(", "));
   if (descricao.length > 200 || fornecedor.length > 200 || numeroDocumento.length > 100 || observacao.length > 1000) erros.push("algum texto está longo demais");
+  if (!STATUS_NOVA.includes(status)) erros.push("status deve ser pendente ou pago");
+  if (status === "pago" && !dataValida(dataPagamento)) erros.push("dataPagamento (AAAA-MM-DD) é obrigatória quando status é pago");
+  if (status === "pendente" && dataPagamento) erros.push("dataPagamento só vale com status pago");
   if (erros.length) return { erros };
-  return { conta: { descricao, fornecedor, numeroDocumento, valor: r2(valor), vencimento, categoria, tipoDespesa, observacao } };
+  return { conta: { descricao, fornecedor, numeroDocumento, valor: r2(valor), vencimento, categoria, tipoDespesa, observacao, status, dataPagamento: status === "pago" ? dataPagamento : "" } };
 }
 
 // Procura uma conta a pagar que pareça ser a mesma: mesmo fornecedor e mesmo vencimento,
@@ -228,21 +234,73 @@ export async function criarContaPagar(db, entrada, { serverTimestamp, permitirDu
     const nova = {
       id: novoId(), descricao: conta.descricao, fornecedor: conta.fornecedor, numeroDocumento: conta.numeroDocumento,
       valor: conta.valor, vencimento: conta.vencimento, categoria: conta.categoria, tipoDespesa: conta.tipoDespesa,
-      status: "pendente", projetoId: "", observacao: conta.observacao, recorrente: false, dataPagamento: "",
+      status: conta.status, projetoId: "", observacao: conta.observacao, recorrente: false, dataPagamento: conta.dataPagamento,
       origem: AUTOR,
     };
-    const novaLista = payables.concat([nova]);
-    const json = JSON.stringify(novaLista);
-    const partes = dividirEmPartes(json);
-    partes.forEach((conteudo, i) => t.set(refParte(db, "payables", i), { conteudo }));
-    const nAntigo = info ? info.n : 0;
-    for (let j = partes.length; j < nAntigo; j++) t.delete(refParte(db, "payables", j));
-    const atualizacao = {
-      "partes.payables": { n: partes.length, h: hashStr(json) },
-      atualizadoPor: AUTOR,
-    };
-    if (serverTimestamp) atualizacao.atualizadoEm = serverTimestamp();
-    t.update(manRef, atualizacao);
+    gravarPayables(db, t, manRef, payables.concat([nova]), info, { serverTimestamp });
     return { ok: true, criada: listarPagar([nova]).itens[0] };
+  });
+}
+
+// Regrava a lista de contas a pagar (e, se pedido, o saldo) dentro da transação,
+// no mesmo formato do painel. Só toca no manifesto nos campos indicados.
+function gravarPayables(db, t, manRef, novaLista, info, { serverTimestamp, saldoAtual } = {}) {
+  const json = JSON.stringify(novaLista);
+  const partes = dividirEmPartes(json);
+  partes.forEach((conteudo, i) => t.set(refParte(db, "payables", i), { conteudo }));
+  const nAntigo = info ? info.n : 0;
+  for (let j = partes.length; j < nAntigo; j++) t.delete(refParte(db, "payables", j));
+  const atualizacao = {
+    "partes.payables": { n: partes.length, h: hashStr(json) },
+    atualizadoPor: AUTOR,
+  };
+  if (saldoAtual !== undefined) atualizacao.saldoAtual = saldoAtual;
+  if (serverTimestamp) atualizacao.atualizadoEm = serverTimestamp();
+  t.update(manRef, atualizacao);
+}
+
+// ── marcar conta existente como paga ─────────────────────
+export function validarMarcarPaga(entrada) {
+  const e = entrada || {};
+  const erros = [];
+  const id = String(e.id || "").trim();
+  const dataPagamento = String(e.dataPagamento || "").trim();
+  const observacao = String(e.observacao || "").trim().toUpperCase();
+  if (!id) erros.push("id é obrigatório (veja em listar_contas_pagar)");
+  if (!dataValida(dataPagamento)) erros.push("dataPagamento deve ser uma data no formato AAAA-MM-DD");
+  if (observacao.length > 1000) erros.push("observacao está longa demais");
+  if (e.ajustarSaldo !== undefined && typeof e.ajustarSaldo !== "boolean") erros.push("ajustarSaldo deve ser true ou false");
+  if (erros.length) return { erros };
+  return { pedido: { id, dataPagamento, observacao, ajustarSaldo: e.ajustarSaldo !== false } };
+}
+
+// Muda uma conta a pagar PENDENTE para paga: só status, dataPagamento e (se enviada)
+// acrescenta a observação. Como o botão "Pendente → Pago" do painel, desconta o valor
+// do saldo atual, a menos que ajustarSaldo seja false.
+export async function marcarContaPaga(db, entrada, { serverTimestamp } = {}) {
+  const v = validarMarcarPaga(entrada);
+  if (v.erros) return { ok: false, erros: v.erros };
+  const { id, dataPagamento, observacao, ajustarSaldo } = v.pedido;
+  return db.runTransaction(async (t) => {
+    const manRef = refManifesto(db);
+    const manSnap = await t.get(manRef);
+    if (!manSnap.exists) throw new Error("Manifesto de dados não encontrado no Firestore.");
+    const man = manSnap.data();
+    const { lista: payables, info } = await lerLista(db, t, man, "payables");
+    const idx = payables.findIndex((p) => p.id === id);
+    if (idx < 0) return { ok: false, naoEncontrada: true };
+    const atual = payables[idx];
+    if (atual.status === "pago") return { ok: false, jaPaga: true, existente: listarPagar([atual]).itens[0] };
+    const obsNova = observacao
+      ? (atual.observacao ? String(atual.observacao) + " | " + observacao : observacao)
+      : atual.observacao;
+    const paga = Object.assign({}, atual, { status: "pago", dataPagamento });
+    if (observacao) paga.observacao = obsNova;
+    const novaLista = payables.slice();
+    novaLista[idx] = paga;
+    const saldoAntes = r2(man.saldoAtual);
+    const saldoDepois = ajustarSaldo ? r2(saldoAntes - (Number(atual.valor) || 0)) : saldoAntes;
+    gravarPayables(db, t, manRef, novaLista, info, { serverTimestamp, saldoAtual: ajustarSaldo ? saldoDepois : undefined });
+    return { ok: true, conta: listarPagar([paga]).itens[0], saldoAntes, saldoDepois, saldoAjustado: ajustarSaldo };
   });
 }
